@@ -17,10 +17,14 @@ export type ExpenseRow = typeof t.expenses.$inferSelect & {
  * created or claim, plus — for job pages — those charged to jobs they can see.
  */
 export async function listExpenses(u: CurrentUser, opts: { mineOnly?: boolean; jobIds?: string[] } = {}): Promise<ExpenseRow[]> {
-  const jobs = new Map((await portfolio(u)).map((j) => [j.id, j]));
-  const users = new Map((await db.select({ id: t.users.id, n: t.users.fullName }).from(t.users)).map((x) => [x.id, x.n]));
-  const allocs = (await db.select().from(t.expenseAllocations));
-  const files = (await db.select({ e: t.expenseFiles.expenseId }).from(t.expenseFiles));
+  const [jobRows, userRows, allocs, files] = await Promise.all([
+    portfolio(u),
+    db.select({ id: t.users.id, n: t.users.fullName }).from(t.users),
+    db.select().from(t.expenseAllocations),
+    db.select({ e: t.expenseFiles.expenseId }).from(t.expenseFiles),
+  ]);
+  const jobs = new Map(jobRows.map((j) => [j.id, j]));
+  const users = new Map(userRows.map((x) => [x.id, x.n]));
   const all = seesAllFinance(u) && !opts.mineOnly;
   return (await db
       .select()

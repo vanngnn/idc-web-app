@@ -69,5 +69,5 @@ Open http://localhost:3000 and sign in as usual.
 - **Security:** Supabase's public data API is closed for every table (row-level security with no policies). Only the app's own server can read or write the data. The service-role key must stay on the server, never in browser code.
 - **Sign-in addresses:** a username like `dunnage` signs in through Supabase Auth as `dunnage@idc.internal`. That address is never e-mailed; you'll see it under Authentication → Users. Renaming a user in the app updates it automatically.
 - **Deactivated users:** deactivating a user in the app also blocks them in Supabase Auth.
-- **OneDrive folders:** the folder browser still reads the OneDrive folder on the computer the app runs on (`ONEDRIVE_ROOT`).
+- **Files:** receipts, job documents and Trip Account PDFs are all stored in private Supabase Storage buckets. The app does not read or write OneDrive or any local folder.
 - **Old files:** `drizzle/` (old SQLite migrations) and `src/lib/session.ts` are no longer used and can be deleted.

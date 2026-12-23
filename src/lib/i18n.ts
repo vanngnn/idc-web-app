@@ -87,10 +87,6 @@ const dict = {
   "c.unassigned": ["Chưa chỉ định", "Unassigned"],
   "c.autoBlank": ["Để trống để tự tạo số", "Leave blank to auto-number"],
   "c.system": ["Hệ thống", "System"],
-  "c.importFolderLocalOnly": [
-    "Chỉ mở được thư mục khi dùng web ngay trên máy chủ",
-    "Folders can only be opened when using the web app on the server itself",
-  ],
   "c.files": ["Tệp", "Files"],
 
   // dashboard
@@ -104,7 +100,6 @@ const dict = {
 
   // AGY
   "agy.title": ["Đại lý tàu", "Agency"],
-  "agy.import": ["Nhập tàu từ thư mục", "Import voyages from folder"],
   "agy.add": ["+ Thêm chuyến tàu", "+ Add voyage"],
   "agy.searchPh": [
     "Tìm Ref, tên tàu, chủ tàu, cảng...",
@@ -119,26 +114,23 @@ const dict = {
   "agy.newTitle": ["Thêm chuyến tàu", "Add voyage"],
   "agy.readPdf": ["Đọc Trip Account (PDF)", "Read Trip Account (PDF)"],
   "agy.readPdfHelp": [
-    "Web đọc trang đầu và điền vào form. Kiểm tra lại rồi bấm Lưu; file PDF được cất vào thư mục tàu.",
-    "The app reads the first page and fills in the form. Check it, then press Save; the PDF is stored in the voyage folder.",
+    "Web đọc trang đầu và điền vào form. Kiểm tra lại rồi bấm Lưu; file PDF được lưu cùng chuyến tàu.",
+    "The app reads the first page and fills in the form. Check it, then press Save; the PDF is saved with the voyage.",
   ],
   "agy.pdfRead": [
     "Đã đọc PDF — kiểm tra lại các ô đã điền.",
     "PDF read — check the filled fields.",
+  ],
+  "agy.pdfCol": ["Trip Account", "Trip Account"],
+  "agy.pdfSaveFail": [
+    "Không lưu được file PDF nên chưa lưu chuyến tàu. Vui lòng thử lại.",
+    "The PDF could not be stored, so the voyage was not saved. Please try again.",
   ],
   "agy.pdfFail": ["Không đọc được PDF", "Could not read the PDF"],
   "agy.delete": ["Xóa chuyến tàu", "Delete voyage"],
   "agy.empty": [
     "Chưa có chuyến tàu nào trong năm này",
     "No voyages for this year yet",
-  ],
-  "agy.folderTpl": [
-    "Để trống để tự đặt theo mẫu",
-    "Leave blank to name it from the template",
-  ],
-  "agy.imported": [
-    "Đã nhập {n} tàu từ thư mục",
-    "Imported {n} voyages from the folder",
   ],
   "f.ref": ["Ref", "Ref"],
   "f.vessel": ["Tên tàu", "Vessel"],
@@ -151,7 +143,6 @@ const dict = {
   "f.loadType": ["Load / Discharge", "Load / Discharge"],
   "f.broker": ["Broker", "Broker"],
   "f.pic": ["PIC", "PIC"],
-  "f.folder": ["Tên thư mục OneDrive", "OneDrive folder name"],
   "f.currency": ["Loại tiền", "Currency"],
   "f.advanceDate": ["Ngày tạm ứng", "Advance date"],
   "f.advanceAmount": ["Số tiền tạm ứng", "Advance amount"],
@@ -183,11 +174,6 @@ const dict = {
 
   // customers
   "cus.title": ["Khách hàng", "Clients"],
-  "cus.subtitle": [
-    "Bấm vào khách để xem các chuyến trong thư mục OneDrive của năm.",
-    "Click a customer to see the year's trips in its OneDrive folder.",
-  ],
-  "cus.import": ["Nhập khách từ thư mục", "Import customers from folder"],
   "cus.add": ["+ Thêm khách hàng", "+ Add customer"],
   "cus.searchPh": ["Tìm khách hàng...", "Search customers..."],
   "cus.showHidden": ["Hiện cả khách hàng đã ẩn", "Show hidden customers"],
@@ -197,17 +183,12 @@ const dict = {
   "cus.trips": ["Số chuyến", "Trips"],
   "cus.editTitle": ["Sửa khách hàng", "Edit customer"],
   "cus.newTitle": ["Thêm khách hàng", "Add customer"],
-  "cus.tripList": ["Thư mục chuyến cũ", "Historical trip folders"],
+  "cus.tripList": ["Chuyến cũ", "Historical trips"],
   "cus.addTrip": ["+ Thêm chuyến", "+ Add trip"],
   "cus.addTripTitle": ["Thêm chuyến", "Add trip"],
-  "cus.importTrips": ["Nhập chuyến từ thư mục", "Import trips from folder"],
   "cus.noTrips": ["Chưa có chuyến nào", "No trips yet"],
   "cus.service": ["Dịch vụ", "Service"],
   "cus.vessel": ["Tàu / Nội dung", "Vessel / Description"],
-  "cus.imported": [
-    "Đã nhập {n} mục từ thư mục",
-    "Imported {n} items from the folder",
-  ],
   "cus.hiddenTag": ["Đã ẩn", "Hidden"],
 
   // jobs
@@ -358,10 +339,6 @@ const dict = {
   ],
   "err.refTaken": ["Ref đã tồn tại", "Ref already exists"],
   "err.codeTaken": ["Mã đã tồn tại", "Code already exists"],
-  "err.noRoot": [
-    "Chưa cấu hình ONEDRIVE_ROOT hoặc thư mục không tồn tại",
-    "ONEDRIVE_ROOT is not configured or the folder does not exist",
-  ],
 
   // admin users
   "usr.title": ["Quản lý người dùng", "User management"],
@@ -422,15 +399,6 @@ const dict = {
   "aud.entity": ["Đối tượng", "Object"],
   "aud.detail": ["Chi tiết", "Details"],
 
-  // files
-  "files.title": ["Tệp trong thư mục", "Files in folder"],
-  "files.empty": ["Thư mục trống", "Folder is empty"],
-  "files.missing": ["Không tìm thấy thư mục", "Folder not found"],
-  "files.openLocal": ["📁 Mở trên máy chủ", "📁 Open on server"],
-  "files.browse": ["📄 Xem tệp", "📄 Browse files"],
-  "files.name": ["Tên", "Name"],
-  "files.size": ["Dung lượng", "Size"],
-  "files.modified": ["Sửa lần cuối", "Modified"],
 } as const;
 
 export type DictKey = keyof typeof dict;

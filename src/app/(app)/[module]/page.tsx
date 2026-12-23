@@ -66,13 +66,16 @@ export default async function Page({
   const q = sp.q?.trim().toLowerCase() || "",
     today = todayIso(),
     until = addDaysIso(today, 3),
-    opts = (await formOptions(u, lang)),
-    jobs = (await portfolio(u)),
-    tasks = (await loadVisibleTasks(u)).sort(byDue);
-  const rows = (await db
-      .select()
-      .from(t.records))
-    .filter((r) => (r.jobId ? jobs.some((j) => j.id === r.jobId) : clients));
+    [opts, jobs, tasks, records, people, access] = await Promise.all([
+      formOptions(u, lang),
+      portfolio(u),
+      loadVisibleTasks(u),
+      db.select().from(t.records),
+      db.select().from(t.staff),
+      db.select().from(t.departmentAccess),
+    ]);
+  tasks.sort(byDue);
+  const rows = records.filter((r) => (r.jobId ? jobs.some((j) => j.id === r.jobId) : clients));
   const match = (...parts: unknown[]) =>
     parts.join(" ").toLowerCase().includes(q);
   const found = jobs.filter((j) =>
@@ -110,8 +113,6 @@ export default async function Page({
           x.dueDate &&
           x.dueDate <= until)),
   );
-  const people = (await db.select().from(t.staff)),
-    access = (await db.select().from(t.departmentAccess));
   const month = /^20\d\d-(0[1-9]|1[012])$/.test(sp.month)
     ? sp.month
     : today.slice(0, 7);

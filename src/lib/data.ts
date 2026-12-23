@@ -34,9 +34,13 @@ export async function getCustomersForSelect() {
 type TaskRow = typeof t.tasks.$inferSelect;
 
 /** Admin, department VIEW, assignee, creator, or explicitly granted viewer. */
-export async function visibleTasks(user: CurrentUser, rows: TaskRow[]) {
+export async function visibleTasks(
+  user: CurrentUser,
+  rows: TaskRow[],
+  viewers?: (typeof t.taskViewers.$inferSelect)[],
+) {
   if (rows.length === 0) return rows;
-  const grants = (await db
+  const grants = viewers ?? (await db
       .select()
       .from(t.taskViewers)
       .where(

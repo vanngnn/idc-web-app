@@ -44,3 +44,7 @@ export function balanceOf(
     (r.payment2Amount ?? 0);
   return Math.round(b * 100) / 100;
 }
+
+/** File name shown for a voyage's Trip Account PDF (the stored name is in tripAccountPdf). */
+export const tripAccountName = (r: { ref: string; vesselName: string }) =>
+  `${r.ref} - ${r.vesselName} - TRIP ACCOUNT.pdf`;

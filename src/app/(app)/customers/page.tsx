@@ -70,7 +70,7 @@ export default async function CustomersPage({
         </div>
       </div>
 
-      <CustomerToolbar lang={lang} year={year} canEdit={canEdit} />
+      <CustomerToolbar lang={lang} canEdit={canEdit} />
 
       <form method="get" className="card space-y-3">
         <input

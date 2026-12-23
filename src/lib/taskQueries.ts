@@ -1,5 +1,4 @@
 import "server-only";
-import { inArray } from "drizzle-orm";
 import { db, t } from "@/db";
 import { canEditTask, canMoveTask, type CurrentUser } from "./auth";
 import { visibleTasks } from "./data";
@@ -7,18 +6,11 @@ import type { TaskLite } from "@/components/TaskForm";
 
 /** All tasks the user may see, with their extra viewers attached. */
 export async function loadVisibleTasks(user: CurrentUser): Promise<TaskLite[]> {
-  const rows = (await visibleTasks(user, (await db.select().from(t.tasks))));
-  const viewers = rows.length
-    ? (await db
-              .select()
-              .from(t.taskViewers)
-              .where(
-                inArray(
-                  t.taskViewers.taskId,
-                  rows.map((r) => r.id),
-                ),
-              ))
-    : [];
+  const [all, viewers] = await Promise.all([
+    db.select().from(t.tasks),
+    db.select().from(t.taskViewers),
+  ]);
+  const rows = await visibleTasks(user, all, viewers);
   return rows.map((r) => ({
     id: r.id,
     editable: canEditTask(user, r),

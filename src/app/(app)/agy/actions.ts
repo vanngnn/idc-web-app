@@ -1,7 +1,5 @@
 "use server";
 
-import fs from "node:fs";
-import path from "node:path";
 import { revalidatePath } from "next/cache";
 import { and, eq, ne } from "drizzle-orm";
 import { db, t, first, one } from "@/db";
@@ -14,18 +12,8 @@ import {
   readTripAccountPdf,
   type TripAccountFields,
 } from "@/lib/tripAccountPdf";
-import {
-  agyVoyageRel,
-  agyYearDir,
-  ensureDir,
-  isLocalRequest,
-  listSubdirs,
-  oneDriveRoot,
-  openOnServer,
-  resolveInRoot,
-  safeName,
-  voyageFolderName,
-} from "@/lib/folders";
+import { tripAccountName } from "@/lib/agy";
+import { TRIP_ACCOUNT_FOLDER, storeJobFile } from "@/lib/storage";
 import { getT } from "@/lib/i18n-server";
 
 export type ActionResult = { ok?: boolean; error?: string; message?: string };
@@ -48,7 +36,6 @@ const AUDITED = [
   "loadType",
   "broker",
   "pic",
-  "folderName",
   "currency",
   "advanceDate",
   "advanceAmount",
@@ -101,10 +88,6 @@ export async function saveVoyage(
         : null,
     broker: str(fd.get("broker")),
     pic: str(fd.get("pic")),
-    folderName:
-      str(fd.get("folderName")) ??
-      existing?.folderName ??
-      voyageFolderName(ref, vesselName.toUpperCase()),
     currency:
       fd.get("currency") === "VND" ? ("VND" as const) : ("USD" as const),
     advanceDate: str(fd.get("advanceDate")),
@@ -116,23 +99,25 @@ export async function saveVoyage(
     payment2Amount: parseMoney(fd.get("payment2Amount")),
   };
 
-  // Store the Trip Account PDF in the voyage folder, when one was attached.
+  // Store the Trip Account PDF in Supabase Storage, when one was attached.
   let pdfNote = "";
   const pdf = fd.get("pdf");
   let tripAccountPdf = existing?.tripAccountPdf ?? null;
   if (pdf instanceof File && pdf.size > 0) {
-    const dir = ensureDir(agyVoyageRel(values.year, values.folderName));
-    if (dir) {
-      const name = safeName(`${ref} - ${values.vesselName} - TRIP ACCOUNT.pdf`);
-      fs.writeFileSync(
-        path.join(dir, name),
+    const name = tripAccountName(values);
+    try {
+      tripAccountPdf = await storeJobFile(
+        ref,
+        TRIP_ACCOUNT_FOLDER,
         Buffer.from(await pdf.arrayBuffer()),
+        name,
+        "application/pdf",
       );
-      tripAccountPdf = name;
-      pdfNote = `PDF: ${name}`;
-    } else {
-      pdfNote = "PDF not stored (ONEDRIVE_ROOT not set)";
+    } catch (e) {
+      console.error(e);
+      return { error: tr("agy.pdfSaveFail") };
     }
+    pdfNote = `PDF: ${name}`;
   }
 
   if (existing) {
@@ -198,59 +183,4 @@ export async function parseTripAccount(
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
   }
-}
-
-/** Creates a voyage for every "AGY27-001 - VESSEL" folder in the year's AGY folder that isn't in the database yet. */
-export async function importVoyagesFromFolder(
-  year: number,
-): Promise<ActionResult> {
-  const user = await requireAgencyEditor();
-  const { t: tr } = await getT();
-  if (!oneDriveRoot()) return { error: tr("err.noRoot") };
-  let n = 0;
-  for (const name of listSubdirs(agyYearDir(year))) {
-    const m = name.match(/^(AGY\s?\d{2}-\d{3})\s*[-–]\s*(.+)$/i);
-    if (!m) continue;
-    const ref = m[1].replace(/\s/g, "").toUpperCase();
-    if (
-      (await first(db
-                .select({ id: t.agencyCalls.id })
-                .from(t.agencyCalls)
-                .where(eq(t.agencyCalls.ref, ref))))
-    )
-      continue;
-    await db.insert(t.agencyCalls)
-            .values({
-              year,
-              ref,
-              vesselName: m[2].trim().toUpperCase(),
-              folderName: name,
-            });
-    n++;
-  }
-  (await audit(user.id, "agy.import", "AgencyCall", `${n} tàu từ thư mục`));
-  revalidatePath("/agy");
-  return { ok: true, message: tr("agy.imported", { n }) };
-}
-
-export async function openVoyageFolder(id: string): Promise<ActionResult> {
-  const user = await requireUser();
-  assert(canByCode(user, "AGENCY", "VIEW"));
-  const { t: tr } = await getT();
-  if (!(await isLocalRequest()))
-    return { error: tr("c.importFolderLocalOnly") };
-  const row = (await first(db
-      .select()
-      .from(t.agencyCalls)
-      .where(eq(t.agencyCalls.id, id))));
-  if (!row) return { error: "Not found" };
-  const abs = resolveInRoot(
-    agyVoyageRel(
-      row.year,
-      row.folderName ?? voyageFolderName(row.ref, row.vesselName),
-    ),
-  );
-  if (!abs) return { error: tr("err.noRoot") };
-  openOnServer(abs);
-  return { ok: true };
 }

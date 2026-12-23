@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import {
@@ -87,6 +87,16 @@ const icons: Record<string, LucideIcon> = {
   reports: ChartColumn,
   settings: Settings,
 };
+/** Spinner on the clicked sidebar link, shown at once while its page loads. */
+function Pending() {
+  const { pending } = useLinkStatus();
+  return pending ? (
+    <span
+      aria-hidden
+      className="ml-auto h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-white/30 border-t-white"
+    />
+  ) : null;
+}
 export function Shell({
   lang,
   theme,
@@ -137,6 +147,7 @@ export function Shell({
       >
         <Icon size={15} strokeWidth={1.6} />
         {code ? serviceName(code, lang) : title(key)}
+        <Pending />
         {code && (
           <small className="ml-auto rounded bg-white/10 px-1">{code}</small>
         )}

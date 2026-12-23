@@ -27,14 +27,18 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const { data } = await supabase.auth.getClaims();
   const authId = data?.claims?.sub;
   if (!authId) return null;
-  const user = (await first(db.select().from(t.users).where(eq(t.users.authId, authId))));
+  // One round trip instead of three: every page waits for this.
+  const [user, depts, rows] = await Promise.all([
+    first(db.select().from(t.users).where(eq(t.users.authId, authId))),
+    db.select().from(t.departments),
+    db
+      .select({ departmentId: t.departmentAccess.departmentId, level: t.departmentAccess.level })
+      .from(t.departmentAccess)
+      .innerJoin(t.users, eq(t.users.id, t.departmentAccess.userId))
+      .where(eq(t.users.authId, authId)),
+  ]);
   if (!user || !user.active) return null;
 
-  const depts = (await db.select().from(t.departments));
-  const rows = (await db
-      .select()
-      .from(t.departmentAccess)
-      .where(eq(t.departmentAccess.userId, user.id)));
   const access: Record<string, AccessLevel> = {};
   const accessByCode: Record<string, AccessLevel> = {};
   for (const d of depts) {

@@ -258,9 +258,11 @@ export async function ServicePage({ service, sp }: { service: Service; sp: Servi
 
   if (!canByCode(u, services[service], "VIEW")) return <p className="error">{t("c.noPermission")}</p>;
 
-  const opts = (await formOptions(u, lang));
-  const all = (await portfolio(u));
-  const tasks = (await loadVisibleTasks(u));
+  const [opts, all, tasks] = await Promise.all([
+    formOptions(u, lang),
+    portfolio(u),
+    loadVisibleTasks(u),
+  ]);
   const ctx: Ctx = {
     all,
     vi,

@@ -12,7 +12,6 @@ import {
 } from "@/lib/auth";
 import { getT } from "@/lib/i18n-server";
 import { parseYear } from "@/lib/config";
-import { customerFolderName, customerRel } from "@/lib/folders";
 import { CustomerDetail } from "../CustomerUI";
 
 export default async function CustomerPage({
@@ -127,14 +126,9 @@ export default async function CustomerPage({
       </section>
       <CustomerDetail
         lang={lang}
-        year={year}
         customer={c}
         trips={trips}
         canEdit={canEditOtherServices(user)}
-        folderRel={customerRel(
-          year,
-          c.folderName ?? customerFolderName(c.code, c.name),
-        )}
       />
     </div>
   );

@@ -8,18 +8,11 @@ import { getActiveUsers, getCustomersForSelect, getDepartments } from "./data";
 
 /** Dropdown data for the job and task forms. */
 export async function formOptions(user: CurrentUser, lang: Lang) {
-  const departments = (await getDepartments()).map((d) => ({
-    id: d.id,
-    code: d.code,
-    name: deptName(d, lang),
-    editable: canEditJobDept(user, d.id),
-  }));
-  const users = (await getActiveUsers()).map((u) => ({
-    id: u.id,
-    name: `${u.fullName} (${u.username})`,
-  }));
-  const customers = (await getCustomersForSelect());
-  const jobs = (await db
+  const [deptRows, userRows, customers, jobRows] = await Promise.all([
+    getDepartments(),
+    getActiveUsers(),
+    getCustomersForSelect(),
+    db
       .select({
         id: t.jobs.id,
         code: t.jobs.code,
@@ -28,7 +21,19 @@ export async function formOptions(user: CurrentUser, lang: Lang) {
         status: t.jobs.status,
       })
       .from(t.jobs)
-      .orderBy(desc(t.jobs.createdAt)))
+      .orderBy(desc(t.jobs.createdAt)),
+  ]);
+  const departments = deptRows.map((d) => ({
+    id: d.id,
+    code: d.code,
+    name: deptName(d, lang),
+    editable: canEditJobDept(user, d.id),
+  }));
+  const users = userRows.map((u) => ({
+    id: u.id,
+    name: `${u.fullName} (${u.username})`,
+  }));
+  const jobs = jobRows
     .filter((j) => canViewDept(user, j.departmentId))
     .map((j) => ({
       id: j.id,

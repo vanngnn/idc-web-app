@@ -30,18 +30,19 @@ export default async function Dashboard() {
   const u = await requireUser(),
     { lang, t: tr } = await getT(),
     l = (vi: string, en: string) => (lang === "vi" ? vi : en),
-    opts = (await formOptions(u, lang));
-  const jobs = (await portfolio(u)),
-    running = jobs.filter(active),
+    [opts, jobs, visible, records] = await Promise.all([
+      formOptions(u, lang),
+      portfolio(u),
+      loadVisibleTasks(u),
+      db.select().from(t.records),
+    ]);
+  const running = jobs.filter(active),
     masters = running.filter((j) => !j.masterId),
-    tasks = (await loadVisibleTasks(u)).filter((x) => x.status !== "DONE"),
+    tasks = visible.filter((x) => x.status !== "DONE"),
     today = todayIso(),
     clients = canViewOtherServices(u),
     finance = financeAccess(u);
-  const rows = (await db
-        .select()
-        .from(t.records))
-      .filter((r) => !r.jobId || jobs.some((j) => j.id === r.jobId)),
+  const rows = records.filter((r) => !r.jobId || jobs.some((j) => j.id === r.jobId)),
     late = tasks.filter((x) => x.dueDate && x.dueDate < today).length;
   const months = Array.from({ length: 4 }, (_, i) => {
     const now = new Date(),

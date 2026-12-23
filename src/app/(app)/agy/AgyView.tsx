@@ -8,14 +8,11 @@ import {
   useState,
   useTransition,
 } from "react";
-import { useRouter } from "next/navigation";
 import { translator, type Lang } from "@/lib/i18n";
-import { balanceOf, type AgyRow } from "@/lib/agy";
+import { balanceOf, tripAccountName, type AgyRow } from "@/lib/agy";
 import { fmtDate, fmtMoney } from "@/lib/format";
 import { Field, Modal } from "@/components/Modal";
 import {
-  importVoyagesFromFolder,
-  openVoyageFolder,
   parseTripAccount,
   saveVoyage,
   updatePic,
@@ -27,7 +24,6 @@ type Props = {
   rows: AgyRow[];
   canEdit: boolean;
   pics: string[];
-  yearDir: string;
   filters: {
     q: string;
     month: string;
@@ -42,17 +38,11 @@ export function AgyView({
   rows,
   canEdit,
   pics,
-  yearDir,
   filters,
 }: Props) {
   const t = translator(lang);
-  const router = useRouter();
   const [editing, setEditing] = useState<AgyRow | "new" | null>(null);
-  const [flash, setFlash] = useState<{
-    kind: "ok" | "err";
-    text: string;
-  } | null>(null);
-  const [pending, start] = useTransition();
+  const [, start] = useTransition();
 
   const totals = (cur: "USD" | "VND") => {
     const rs = rows.filter((r) => r.currency === cur);
@@ -67,50 +57,15 @@ export function AgyView({
     };
   };
 
-  const openFolder = (r: AgyRow) =>
-    start(async () => {
-      const res = await openVoyageFolder(r.id);
-      if (res.error) {
-        // Not on the server machine → show the folder's files in the browser instead.
-        const folder = r.folderName ?? `${r.ref} - ${r.vesselName}`;
-        router.push(
-          `/files?path=${encodeURIComponent(`${yearDir}/${folder}`)}`,
-        );
-      }
-    });
-
   return (
     <>
       <div className="flex flex-wrap gap-2">
         {canEdit && (
-          <>
-            <button
-              className="btn"
-              disabled={pending}
-              onClick={() =>
-                start(async () => {
-                  const res = await importVoyagesFromFolder(year);
-                  setFlash(
-                    res.error
-                      ? { kind: "err", text: res.error }
-                      : { kind: "ok", text: res.message ?? "" },
-                  );
-                })
-              }
-            >
-              {t("agy.import")}
-            </button>
-            <button className="btn-primary" onClick={() => setEditing("new")}>
-              {t("agy.add")}
-            </button>
-          </>
+          <button className="btn-primary" onClick={() => setEditing("new")}>
+            {t("agy.add")}
+          </button>
         )}
       </div>
-      <p className="notice">{t("c.importFolderLocalOnly")}</p>
-      {flash && (
-        <p className={flash.kind === "ok" ? "notice" : "error"}>{flash.text}</p>
-      )}
-
       <form
         className="card grid gap-3 md:grid-cols-[2fr_1fr_auto_auto] md:items-end"
         method="get"
@@ -150,7 +105,7 @@ export function AgyView({
             <tr>
               <th>{t("col.ref")}</th>
               <th>{t("col.vessel")}</th>
-              <th>📁</th>
+              <th>{t("agy.pdfCol")}</th>
               <th>{t("col.owner")}</th>
               <th>{t("col.arrival")}</th>
               <th>{t("col.departure")}</th>
@@ -200,13 +155,17 @@ export function AgyView({
                     {r.vesselName}
                   </td>
                   <td>
-                    <button
-                      aria-label={`${t("c.open")} ${r.ref}`}
-                      className="btn btn-sm"
-                      onClick={() => openFolder(r)}
-                    >
-                      📁
-                    </button>
+                    {r.tripAccountPdf && (
+                      <a
+                        aria-label={tripAccountName(r)}
+                        title={tripAccountName(r)}
+                        className="btn btn-sm"
+                        href={`/api/trip-accounts/${r.id}`}
+                        target="_blank"
+                      >
+                        📄
+                      </a>
+                    )}
                   </td>
                   <td>{r.owner}</td>
                   <td className="whitespace-nowrap">
@@ -347,7 +306,6 @@ function toState(r: AgyRow | null): FormState {
     loadType: s(r?.loadType),
     broker: s(r?.broker),
     pic: s(r?.pic),
-    folderName: s(r?.folderName),
     currency: r?.currency ?? "USD",
     advanceDate: s(r?.advanceDate),
     advanceAmount: s(r?.advanceAmount),
@@ -476,10 +434,12 @@ function VoyageForm({
                 {pdfMsg.text}
               </p>
             )}
-            {row?.tripAccountPdf && (
-              <p className="help">📄 {row.tripAccountPdf}</p>
-            )}
           </div>
+        )}
+        {row?.tripAccountPdf && (
+          <a className="link text-sm" href={`/api/trip-accounts/${row.id}`} target="_blank">
+            📄 {tripAccountName(row)}
+          </a>
         )}
 
         <div className="grid gap-3 md:grid-cols-3">
@@ -526,15 +486,6 @@ function VoyageForm({
                 <option key={p}>{p}</option>
               ))}
             </select>
-          </Field>
-          <Field label={t("f.folder")} help={t("agy.folderTpl")}>
-            <input
-              name="folderName"
-              value={v.folderName}
-              onChange={set("folderName")}
-              className="input"
-              disabled={!canEdit}
-            />
           </Field>
         </div>
 

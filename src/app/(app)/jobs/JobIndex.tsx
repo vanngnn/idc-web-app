@@ -36,9 +36,11 @@ export async function JobIndex({ sp }: { sp: Filters }) {
   const u = await requireUser(),
     { lang, t } = await getT(),
     vi = lang === "vi",
-    opts = (await formOptions(u, lang)),
-    all = (await portfolio(u)),
-    tasks = (await loadVisibleTasks(u));
+    [opts, all, tasks] = await Promise.all([
+      formOptions(u, lang),
+      portfolio(u),
+      loadVisibleTasks(u),
+    ]);
   const ref = all.find((j) => j.code === sp.ref);
   if (ref) redirect("/jobs/" + ref.id);
   const q = sp.q?.trim().toLowerCase() || "";

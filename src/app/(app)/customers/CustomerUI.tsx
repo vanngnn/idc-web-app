@@ -2,15 +2,11 @@
 
 import { ActionForm } from "@/components/ActionForm";
 import { useActionState, useEffect, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { translator, type Lang } from "@/lib/i18n";
 import { Field, Modal } from "@/components/Modal";
 
 import {
   deleteTrip,
-  importCustomersFromFolder,
-  importTripsFromFolder,
-  openCustomerFolder,
   saveCustomer,
   toggleCustomerHidden,
 } from "./actions";
@@ -29,42 +25,21 @@ export type CustomerLite = {
 
 export function CustomerToolbar({
   lang,
-  year,
   canEdit,
 }: {
   lang: Lang;
-  year: number;
   canEdit: boolean;
 }) {
   const t = translator(lang);
   const [adding, setAdding] = useState(false);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [pending, start] = useTransition();
   if (!canEdit) return null;
   return (
     <>
       <div className="flex flex-wrap gap-2">
-        <button
-          className="btn"
-          disabled={pending}
-          onClick={() =>
-            start(async () => {
-              const r = await importCustomersFromFolder(year);
-              setMsg(
-                r.error
-                  ? { ok: false, text: r.error }
-                  : { ok: true, text: r.message ?? "" },
-              );
-            })
-          }
-        >
-          {t("cus.import")}
-        </button>
         <button className="btn-primary" onClick={() => setAdding(true)}>
           {t("cus.add")}
         </button>
       </div>
-      {msg && <p className={msg.ok ? "notice" : "error"}>{msg.text}</p>}
       {adding && (
         <CustomerForm
           lang={lang}
@@ -154,13 +129,6 @@ export function CustomerForm({
             className="input"
           />
         </Field>
-        <Field label={t("f.folder")} help={t("agy.folderTpl")}>
-          <input
-            name="folderName"
-            defaultValue={customer?.folderName ?? ""}
-            className="input"
-          />
-        </Field>
         <Field label={t("contact")}>
           <input
             className="input"
@@ -204,34 +172,19 @@ export type TripLite = {
 
 export function CustomerDetail({
   lang,
-  year,
   customer,
   trips,
   canEdit,
-  folderRel,
 }: {
   lang: Lang;
-  year: number;
   customer: CustomerLite;
   trips: TripLite[];
   canEdit: boolean;
-  folderRel: string;
 }) {
   const t = translator(lang);
-  const router = useRouter();
   const [q, setQ] = useState("");
   const [editing, setEditing] = useState(false);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [pending, start] = useTransition();
-
-  const open = (sub?: string) =>
-    start(async () => {
-      const r = await openCustomerFolder(customer.id, year, sub);
-      if (r.error)
-        router.push(
-          `/files?path=${encodeURIComponent(folderRel + (sub ? `/${sub}` : ""))}`,
-        );
-    });
+  const [, start] = useTransition();
 
   const shown = trips.filter((tr) =>
     `${tr.ref} ${tr.vessel} ${tr.service ?? ""}`
@@ -242,16 +195,12 @@ export function CustomerDetail({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
-        <button className="btn" onClick={() => open()} disabled={pending}>
-          📁 {t("c.open")}
-        </button>
         {canEdit && (
           <button className="btn" onClick={() => setEditing(true)}>
             {t("c.edit")}
           </button>
         )}
       </div>
-      {msg && <p className={msg.ok ? "notice" : "error"}>{msg.text}</p>}
 
       <div className="card space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -266,30 +215,12 @@ export function CustomerDetail({
               placeholder={t("agy.searchPh")}
             />
             {canEdit && (
-              <>
-                <button
-                  className="btn"
-                  disabled={pending}
-                  onClick={() =>
-                    start(async () => {
-                      const r = await importTripsFromFolder(customer.id, year);
-                      setMsg(
-                        r.error
-                          ? { ok: false, text: r.error }
-                          : { ok: true, text: r.message ?? "" },
-                      );
-                    })
-                  }
-                >
-                  {t("cus.importTrips")}
-                </button>
-                <a
-                  className="btn-primary"
-                  href={"/jobs?customer=" + customer.id}
-                >
-                  {t("nav.jobs")} ↗
-                </a>
-              </>
+              <a
+                className="btn-primary"
+                href={"/jobs?customer=" + customer.id}
+              >
+                {t("nav.jobs")} ↗
+              </a>
             )}
           </div>
         </div>
@@ -302,7 +233,6 @@ export function CustomerDetail({
                 <th>{t("f.ref")}</th>
                 <th>{t("cus.service")}</th>
                 <th>{t("cus.vessel")}</th>
-                <th>📁</th>
                 {canEdit && <th />}
               </tr>
             </thead>
@@ -312,14 +242,6 @@ export function CustomerDetail({
                   <td className="font-medium">{tr.ref}</td>
                   <td>{tr.service}</td>
                   <td>{tr.vessel}</td>
-                  <td>
-                    <button
-                      className="btn btn-sm"
-                      onClick={() => open(tr.folderName ?? undefined)}
-                    >
-                      📁
-                    </button>
-                  </td>
                   {canEdit && (
                     <td className="text-right">
                       <button

@@ -24,8 +24,11 @@ export default async function MyTasksPage({
     : sp.done === "1"
       ? "done"
       : "open";
-  const opts = (await formOptions(user, lang));
-  const mine = (await loadVisibleTasks(user))
+  const [opts, visible] = await Promise.all([
+    formOptions(user, lang),
+    loadVisibleTasks(user),
+  ]);
+  const mine = visible
     .filter((x) => x.assigneeId === user.id)
     .sort(byDue);
 

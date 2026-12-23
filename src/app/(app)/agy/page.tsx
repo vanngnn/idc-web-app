@@ -5,7 +5,6 @@ import { requireUser, canByCode } from "@/lib/auth";
 import { getT } from "@/lib/i18n-server";
 import { agencyPics, parseYear } from "@/lib/config";
 import { balanceOf, type AgyRow } from "@/lib/agy";
-import { agyYearDir } from "@/lib/folders";
 import { AgyView } from "./AgyView";
 
 export const metadata = { title: "AGY" };
@@ -53,8 +52,6 @@ export default async function AgyPage({ searchParams }: { searchParams: SP }) {
   const balanceCount = all.filter(hasBalance).length;
   const rows = onlyBalance ? all.filter(hasBalance) : all;
 
-  const yearDir = agyYearDir(year);
-
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -77,7 +74,6 @@ export default async function AgyPage({ searchParams }: { searchParams: SP }) {
         rows={rows}
         canEdit={canByCode(user, "AGENCY", "FULL")}
         pics={(await agencyPics())}
-        yearDir={yearDir}
         filters={{ q, month, onlyBalance, balanceCount }}
       />
     </div>

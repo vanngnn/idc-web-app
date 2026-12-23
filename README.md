@@ -36,38 +36,15 @@ npm start                     # listens on 0.0.0.0:3000
 | Variable | What it does |
 |---|---|
 | `SESSION_SECRET` | **Required in production.** Long random string used to sign logins (`openssl rand -base64 32`). |
-| `ONEDRIVE_ROOT` | Path to the locally synced OneDrive folder that contains the per-year folders. |
-| `AGY_DIR_TEMPLATE` | Folder for a year's AGY voyages under the root. Default `AGY {year}`. |
-| `CUSTOMERS_DIR_TEMPLATE` | Folder for a year's customers. Default `OTHER SERVICES {year}`. |
 | `DEFAULT_YEAR` | Year the AGY and OTHER SERVICES pages open on. Default: the current year. |
 | `AGY_PICS` | Comma-separated PIC names for the AGY dropdown. |
 | `ADMIN_PASSWORD` | Initial admin password used by `npm run setup`. |
 | `COOKIE_SECURE` | Set `true` when served over HTTPS (e.g. through the Cloudflare tunnel). |
 | `DATABASE_URL` | Supabase Postgres connection string (transaction pooler). See docs/SUPABASE-SETUP.md. |
 
-### Expected OneDrive layout
+### Files
 
-```
-$ONEDRIVE_ROOT/
-├── AGY 2027/
-│   ├── AGY27-001 - TAN AN CONFIDENCE/
-│   │   └── AGY27-001 - TAN AN CONFIDENCE - TRIP ACCOUNT.pdf
-│   └── AGY27-002 - TAN AN FREIGHTER/
-└── OTHER SERVICES 2027/
-    ├── 05. DUC THO/
-    │   └── CC01 - MV EXAMPLE/
-    └── NAM PHAT/
-```
-
-- **Nhập tàu từ thư mục** creates a voyage for each `AGYyy-nnn - VESSEL` folder that isn't in the database yet.
-- **Nhập khách từ thư mục** creates a customer for each `CODE. NAME` (or plain `NAME`) folder.
-- **Nhập chuyến từ thư mục**, on a customer page, creates a trip for each `REF - Vessel` sub-folder.
-
-Adjust the templates or the regexes in `src/app/(app)/agy/actions.ts` and `src/app/(app)/customers/actions.ts` if your folders are named differently.
-
-### Opening folders
-
-The 📁 button opens the folder in Finder **only when the browser runs on the server machine** (`localhost`). Anyone using the app through the tunnel gets a **file browser page** (`/files`) instead, which lists the folder and lets them open or download its files. Access to the file browser follows the same permissions as the AGY and OTHER SERVICES pages.
+Receipts, job documents and Trip Account PDFs are stored in private Supabase Storage buckets and served only through the app, after a permission check. The app doesn't use OneDrive or any local folder.
 
 ## Sharing it outside the office (Cloudflare tunnel)
 
@@ -109,13 +86,13 @@ src/
 ├── app/
 │   ├── login/                 sign-in page + login/logout actions
 │   ├── (app)/                 signed-in pages (shared sidebar layout)
-│   │   ├── dashboard/ agy/ customers/ jobs/ board/ my-tasks/ reports/ settings/ files/
+│   │   ├── dashboard/ agy/ customers/ jobs/ board/ my-tasks/ reports/ settings/
 │   │   └── admin/ users/ departments/ audit-log/
-│   └── api/files/             file download endpoint for the file browser
+│   └── api/                   permission-checked file downloads (receipts, job files, Trip Accounts)
 ├── actions/                   job + task server actions
 ├── components/                Shell, Modal, forms, task list, badges
 ├── db/                        Drizzle schema + connection (auto-migrates)
-└── lib/                       auth, i18n, formatting, folders, Trip Account PDF parser, ...
+└── lib/                       auth, i18n, formatting, storage, Trip Account PDF parser, ...
 scripts/                       seed.ts, reset-password.ts
 drizzle/                       SQL migrations
 docs/SPEC.md                   spec of the original app
@@ -128,8 +105,7 @@ These details couldn't be seen in the original app, so they're best guesses:
 1. **Trip Account PDF:** `src/lib/tripAccountPdf.ts` uses generic patterns (vessel, port, dates, cargo, the last "TOTAL" amount). Test it on a few real Trip Account PDFs and adjust the regexes.
 2. **Balance formula:** `Trip Account − advance − payment 1 − payment 2` (`src/lib/agy.ts`). Confirm the sign convention with Accounting.
 3. **"Chờ xác nhận"** is stored as the task status `REVIEW`.
-4. **Folder naming templates** (see above).
-5. **The task form fields** (title, job, department, status, due date, assignee, extra viewers, description) were designed from scratch, because the original task form wasn't visible.
+4. **The task form fields** (title, job, department, status, due date, assignee, extra viewers, description) were designed from scratch, because the original task form wasn't visible.
 
 ## IDC Workspace workflow
 

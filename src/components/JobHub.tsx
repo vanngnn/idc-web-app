@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { agyVoyageRel, voyageFolderName } from "@/lib/folders";
+import { tripAccountName } from "@/lib/agy";
 import { db, t } from "@/db";
 import { desc } from "drizzle-orm";
 import { canByCode, canEditJobDept, type CurrentUser } from "@/lib/auth";
@@ -44,21 +44,25 @@ export async function JobHub({
 }) {
   const vi = lang === "vi",
     tr = translator(lang),
-    opts = (await formOptions(u, lang)),
-    all = (await portfolio(u)),
+    [opts, all, visible, records, calls, codePreviews] = await Promise.all([
+      formOptions(u, lang),
+      portfolio(u),
+      loadVisibleTasks(u),
+      db.select().from(t.records),
+      db.select().from(t.agencyCalls),
+      Promise.all(
+        codes
+          .filter((c) => c !== "AGY")
+          .map(async (c) => [c, await nextJobCode(c, yearOfCode(j.code))] as const),
+      ),
+    ]),
     parent = all.find((x) => x.id === j.masterId),
     family = [j, ...all.filter((x) => x.masterId === j.id)],
     ids = family.map((x) => x.id),
     edit = canEditJobDept(u, j.departmentId);
   const values = detailValues(j.instructions);
-  const previews = new Map(
-    await Promise.all(
-      codes
-        .filter((c) => c !== "AGY")
-        .map(async (c) => [c, await nextJobCode(c, yearOfCode(j.code))] as const),
-    ),
-  );
-  const tasks = (await loadVisibleTasks(u))
+  const previews = new Map(codePreviews);
+  const tasks = visible
       .filter((x) => x.jobId && ids.includes(x.jobId))
       .sort(byDue),
     done = tasks.filter((x) => x.status === "DONE").length;
@@ -78,10 +82,7 @@ export async function JobHub({
     "documents",
     "activity",
   ];
-  const rows = (await db
-      .select()
-      .from(t.records))
-    .filter((r) => r.jobId && ids.includes(r.jobId));
+  const rows = records.filter((r) => r.jobId && ids.includes(r.jobId));
   const historyIds = [
     ...ids,
     ...tasks.map((x) => x.id),
@@ -89,10 +90,7 @@ export async function JobHub({
       .filter((r) => financeAccess(u) || r.kind === "document")
       .map((r) => r.id),
   ];
-  const call = (await db
-      .select()
-      .from(t.agencyCalls))
-    .find((c) => c.ref === j.code);
+  const call = calls.find((c) => c.ref === j.code);
   if (call) historyIds.push(call.id);
   return (
     <div className="stack">
@@ -361,22 +359,10 @@ export async function JobHub({
       {tab === "finance" && <JobFinance j={j} all={all} u={u} lang={lang} sp={sp} />}
       {tab === "documents" && (
         <>
-          {call && (
-            <Link
-              className="link text-sm"
-              href={
-                "/files?path=" +
-                encodeURIComponent(
-                  agyVoyageRel(
-                    call.year,
-                    call.folderName ??
-                      voyageFolderName(call.ref, call.vesselName),
-                  ),
-                )
-              }
-            >
-              {call.ref} · OneDrive ↗
-            </Link>
+          {call?.tripAccountPdf && canByCode(u, "AGENCY", "VIEW") && (
+            <a className="link text-sm" href={"/api/trip-accounts/" + call.id} target="_blank">
+              📄 {tripAccountName(call)}
+            </a>
           )}
           <JobDocuments j={j} u={u} lang={lang} folder={sp.folder} />
         </>

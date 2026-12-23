@@ -11,6 +11,9 @@ import { supabaseAdmin } from "./supabase/admin";
  */
 export const BUCKETS = { receipts: "receipts", jobFiles: "job-files" } as const;
 
+/** Folder (inside the voyage's ref) that holds Trip Account PDFs in the job-files bucket. */
+export const TRIP_ACCOUNT_FOLDER = "trip-account";
+
 export const safeExt = (name: string) => {
   const ext = path.extname(name).toLowerCase();
   return /^\.[a-z0-9]{1,6}$/.test(ext) ? ext : "";
