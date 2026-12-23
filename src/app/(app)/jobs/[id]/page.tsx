@@ -13,7 +13,7 @@ export default async function Page({
   const sp = await searchParams;
   const u = await requireUser(),
     { id } = await params,
-    j = portfolio(u).find((x) => x.id === id);
+    j = (await portfolio(u)).find((x) => x.id === id);
   if (!j) notFound();
   return (
     <JobHub j={j} u={u} lang={await getLang()} tab={sp.tab} sp={sp} />

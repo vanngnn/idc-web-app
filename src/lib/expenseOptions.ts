@@ -1,6 +1,6 @@
 import "server-only";
 import { eq } from "drizzle-orm";
-import { db, t } from "@/db";
+import { db, t, first } from "@/db";
 import type { CurrentUser } from "./auth";
 import { portfolio } from "./portfolio";
 import { hasAgency, serviceName } from "./workspace";
@@ -26,9 +26,9 @@ export type ExpenseFormData = {
 };
 
 /** Everything the expense form needs to offer, limited to what this user may see. */
-export function expenseFormData(u: CurrentUser, lang: Lang): ExpenseFormData {
-  const all = portfolio(u);
-  const customers = new Map(db.select().from(t.customers).all().map((c) => [c.id, c.shortName]));
+export async function expenseFormData(u: CurrentUser, lang: Lang): Promise<ExpenseFormData> {
+  const all = (await portfolio(u));
+  const customers = new Map((await db.select().from(t.customers)).map((c) => [c.id, c.shortName]));
   const masters = all
     .filter((j) => j.service === "AGY" && !j.masterId && j.status !== "CANCELLED")
     .map((m) => ({
@@ -44,28 +44,29 @@ export function expenseFormData(u: CurrentUser, lang: Lang): ExpenseFormData {
       ],
     }));
   const accountant = canApproveFinance(u);
-  const advances = db
-    .select()
-    .from(t.advances)
-    .where(eq(t.advances.status, "ISSUED"))
-    .all()
-    .filter((a) => accountant || a.employeeId === u.id)
-    .map((a) => ({ id: a.id, ref: a.ref, employeeId: a.employeeId, balance: advanceBalance(a).balance, purpose: a.purpose }));
+  const advances = (await db
+      .select()
+      .from(t.advances)
+      .where(eq(t.advances.status, "ISSUED")))
+    .filter((a) => accountant || a.employeeId === u.id);
+  const advanceList = await Promise.all(
+    advances.map(async (a) => ({ id: a.id, ref: a.ref, employeeId: a.employeeId, balance: (await advanceBalance(a)).balance, purpose: a.purpose })),
+  );
   return {
     me: { id: u.id, name: u.fullName },
     accountant,
-    users: getActiveUsers().map((x) => ({ id: x.id, name: x.fullName })),
+    users: (await getActiveUsers()).map((x) => ({ id: x.id, name: x.fullName })),
     masters,
-    advances,
+    advances: advanceList,
   };
 }
 
 /** Saved expense, in the shape the form edits. */
-export function expenseForEdit(id: string) {
-  const e = db.select().from(t.expenses).where(eq(t.expenses.id, id)).get();
+export async function expenseForEdit(id: string) {
+  const e = (await first(db.select().from(t.expenses).where(eq(t.expenses.id, id))));
   if (!e) return null;
-  const allocs = db.select().from(t.expenseAllocations).where(eq(t.expenseAllocations.expenseId, id)).all();
-  const files = db.select().from(t.expenseFiles).where(eq(t.expenseFiles.expenseId, id)).all();
+  const allocs = (await db.select().from(t.expenseAllocations).where(eq(t.expenseAllocations.expenseId, id)));
+  const files = (await db.select().from(t.expenseFiles).where(eq(t.expenseFiles.expenseId, id)));
   return {
     id: e.id,
     ref: e.ref,
@@ -88,4 +89,4 @@ export function expenseForEdit(id: string) {
     files: files.map((f) => ({ id: f.id, name: f.fileName, size: f.size })),
   };
 }
-export type ExpenseEdit = NonNullable<ReturnType<typeof expenseForEdit>>;
+export type ExpenseEdit = NonNullable<Awaited<ReturnType<typeof expenseForEdit>>>;

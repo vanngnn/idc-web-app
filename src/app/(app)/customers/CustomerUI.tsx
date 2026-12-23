@@ -94,7 +94,7 @@ export function CustomerRowActions({
       <button
         className="btn btn-sm"
         disabled={pending}
-        onClick={() => start(() => toggleCustomerHidden(customer.id))}
+        onClick={() => start(async () => (await toggleCustomerHidden(customer.id)))}
       >
         {customer.hidden ? t("c.unhide") : t("c.hide")}
       </button>
@@ -326,7 +326,7 @@ export function CustomerDetail({
                         className="btn-danger btn-sm"
                         onClick={() =>
                           confirm(t("c.confirmDelete")) &&
-                          start(() => deleteTrip(tr.id))
+                          start(async () => (await deleteTrip(tr.id)))
                         }
                       >
                         {t("c.delete")}

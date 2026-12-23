@@ -17,15 +17,14 @@ export default async function Advances() {
   const u = await requireUser();
   const vi = (await getLang()) === "vi";
   const all = seesAllFinance(u);
-  const jobs = portfolio(u);
-  const users = new Map(db.select({ id: t.users.id, n: t.users.fullName }).from(t.users).all().map((x) => [x.id, x.n]));
-  const rows = db
-    .select()
-    .from(t.advances)
-    .orderBy(desc(t.advances.createdAt))
-    .all()
-    .filter((a) => all || a.employeeId === u.id || a.createdById === u.id)
-    .map((a) => ({ ...a, b: advanceBalance(a) }));
+  const jobs = (await portfolio(u));
+  const users = new Map((await db.select({ id: t.users.id, n: t.users.fullName }).from(t.users)).map((x) => [x.id, x.n]));
+  const listed = (await db
+      .select()
+      .from(t.advances)
+      .orderBy(desc(t.advances.createdAt)))
+    .filter((a) => all || a.employeeId === u.id || a.createdById === u.id);
+  const rows = await Promise.all(listed.map(async (a) => ({ ...a, b: await advanceBalance(a) })));
   const outstanding = rows.filter((a) => a.status === "ISSUED").reduce((s, a) => s + Math.max(0, a.b.balance), 0);
   const masters = jobs.filter((j) => j.service === "AGY" && !j.masterId && j.status !== "CANCELLED" && j.status !== "DONE").map((j) => ({ id: j.id, name: `${j.code} · ${j.vesselName}` }));
   return (
@@ -42,7 +41,7 @@ export default async function Advances() {
               : "An advance is not a job cost — only the documented expenses paid from it are."}
           </p>
         </div>
-        <RequestAdvanceButton vi={vi} masters={masters} users={getActiveUsers().map((x) => ({ id: x.id, name: x.fullName }))} accountant={canApproveFinance(u)} meId={u.id} />
+        <RequestAdvanceButton vi={vi} masters={masters} users={(await getActiveUsers()).map((x) => ({ id: x.id, name: x.fullName }))} accountant={canApproveFinance(u)} meId={u.id} />
       </div>
       <div className="card overflow-x-auto !p-0">
         {rows.length ? (

@@ -13,8 +13,8 @@ export default async function Approvals() {
   if (!canApproveFinance(u)) redirect("/my-expenses");
   const lang = await getLang();
   const vi = lang === "vi";
-  const rows = listExpenses(u).filter((e) => e.status === "SUBMITTED");
-  const flags = new Map(rows.map((e) => [e.id, duplicatesOf(e.id).length]));
+  const rows = (await listExpenses(u)).filter((e) => e.status === "SUBMITTED");
+  const flags = new Map(await Promise.all(rows.map(async (e) => [e.id, (await duplicatesOf(e.id)).length] as const)));
   const flagged = [...flags.values()].filter(Boolean).length;
   const missing = rows.filter((e) => !e.files).length;
   return (

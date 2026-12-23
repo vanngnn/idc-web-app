@@ -6,19 +6,18 @@ import { visibleTasks } from "./data";
 import type { TaskLite } from "@/components/TaskForm";
 
 /** All tasks the user may see, with their extra viewers attached. */
-export function loadVisibleTasks(user: CurrentUser): TaskLite[] {
-  const rows = visibleTasks(user, db.select().from(t.tasks).all());
+export async function loadVisibleTasks(user: CurrentUser): Promise<TaskLite[]> {
+  const rows = (await visibleTasks(user, (await db.select().from(t.tasks))));
   const viewers = rows.length
-    ? db
-        .select()
-        .from(t.taskViewers)
-        .where(
-          inArray(
-            t.taskViewers.taskId,
-            rows.map((r) => r.id),
-          ),
-        )
-        .all()
+    ? (await db
+              .select()
+              .from(t.taskViewers)
+              .where(
+                inArray(
+                  t.taskViewers.taskId,
+                  rows.map((r) => r.id),
+                ),
+              ))
     : [];
   return rows.map((r) => ({
     id: r.id,

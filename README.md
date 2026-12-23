@@ -4,7 +4,9 @@ Internal work-management app for **Indochina Shipping Service & Forwarding**: AG
 
 It was rebuilt from the spec in [`docs/SPEC.md`](docs/SPEC.md), which documents every page of the original app.
 
-**Stack:** Next.js 15 (App Router, server actions) · React 19 · TypeScript · Tailwind CSS · SQLite via Drizzle ORM + better-sqlite3 · JWT session cookie (jose) · bcrypt.
+**Stack:** Next.js 15 (App Router, server actions) · React 19 · TypeScript · Tailwind CSS · Supabase (Postgres via Drizzle ORM + postgres.js, Supabase Auth sign-in, Supabase Storage for files).
+
+> **Setting up or moving from the old SQLite version? See [docs/SUPABASE-SETUP.md](docs/SUPABASE-SETUP.md).**
 
 ---
 
@@ -16,7 +18,7 @@ Requires **Node.js 20+** (`node -v`).
 cd ~/Indochina/"Web App"
 npm install
 cp .env.example .env          # then edit .env (see below)
-npm run setup                 # creates data/idc.db + seeds departments, admin, customers, AGY 2027
+npm run setup                 # creates the Supabase tables + seeds departments, admin, customers, AGY 2027
 npm run dev                   # http://localhost:3000
 ```
 
@@ -41,7 +43,7 @@ npm start                     # listens on 0.0.0.0:3000
 | `AGY_PICS` | Comma-separated PIC names for the AGY dropdown. |
 | `ADMIN_PASSWORD` | Initial admin password used by `npm run setup`. |
 | `COOKIE_SECURE` | Set `true` when served over HTTPS (e.g. through the Cloudflare tunnel). |
-| `DATABASE_FILE` | SQLite file location. Default `./data/idc.db`. |
+| `DATABASE_URL` | Supabase Postgres connection string (transaction pooler). See docs/SUPABASE-SETUP.md. |
 
 ### Expected OneDrive layout
 

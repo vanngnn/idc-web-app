@@ -1,22 +1,21 @@
 import "server-only";
 import { db, t } from "@/db";
 
-export function audit(
+export async function audit(
   actorId: string | null,
   action: string,
   entityType: string,
   detail?: string | null,
   entityId?: string | null,
 ) {
-  db.insert(t.auditLogs)
-    .values({
-      actorId,
-      action,
-      entityType,
-      detail: detail ?? null,
-      entityId: entityId ?? null,
-    })
-    .run();
+  await db.insert(t.auditLogs)
+        .values({
+          actorId,
+          action,
+          entityType,
+          detail: detail ?? null,
+          entityId: entityId ?? null,
+        });
 }
 
 /** "field: old -> new; field2: old -> new" for fields that changed. */

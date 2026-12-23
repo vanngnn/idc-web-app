@@ -48,7 +48,7 @@ export function ExpenseActions({
       <div className="flex flex-wrap gap-2">
         {canDecide && (
           <>
-            <button className="btn-primary" disabled={pending} onClick={() => run(() => decideExpense(expense.id, "approve"))}>
+            <button className="btn-primary" disabled={pending} onClick={() => run(async () => (await decideExpense(expense.id, "approve")))}>
               {l("Duyệt", "Approve")}
             </button>
             <button className="btn" disabled={pending} onClick={() => setAsking("return")}>{l("Trả lại để sửa", "Return for changes")}</button>
@@ -56,7 +56,7 @@ export function ExpenseActions({
           </>
         )}
         {canPaySupplier && (
-          <button className="btn" disabled={pending} onClick={() => run(() => markSupplierPaid(expense.id))}>
+          <button className="btn" disabled={pending} onClick={() => run(async () => (await markSupplierPaid(expense.id)))}>
             {l("Đánh dấu đã trả nhà cung cấp", "Mark supplier paid")}
           </button>
         )}
@@ -69,7 +69,7 @@ export function ExpenseActions({
           <button
             className="btn-danger"
             disabled={pending}
-            onClick={() => confirm(l("Xóa bản nháp này?", "Delete this draft?")) && run(() => deleteDraftExpense(expense.id), () => router.push("/my-expenses"))}
+            onClick={() => confirm(l("Xóa bản nháp này?", "Delete this draft?")) && run(async () => (await deleteDraftExpense(expense.id)), () => router.push("/my-expenses"))}
           >
             {l("Xóa nháp", "Delete draft")}
           </button>
@@ -84,7 +84,7 @@ export function ExpenseActions({
             className="input max-w-md"
             placeholder={asking === "reject" ? l("Lý do từ chối", "Reason for rejecting") : l("Cần sửa gì?", "What needs changing?")}
           />
-          <button className="btn-primary" disabled={!note.trim() || pending} onClick={() => run(() => decideExpense(expense.id, asking, note))}>
+          <button className="btn-primary" disabled={!note.trim() || pending} onClick={() => run(async () => (await decideExpense(expense.id, asking, note)))}>
             {asking === "reject" ? l("Xác nhận từ chối", "Confirm rejection") : l("Gửi trả lại", "Send back")}
           </button>
           <button className="btn" onClick={() => setAsking(null)}>{l("Hủy", "Cancel")}</button>

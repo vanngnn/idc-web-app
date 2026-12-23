@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { and, asc, desc, eq, like, or } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, like, or } from "drizzle-orm";
 import { db, t } from "@/db";
 import { requireUser, canByCode } from "@/lib/auth";
 import { getT } from "@/lib/i18n-server";
@@ -19,7 +19,7 @@ export default async function AgyPage({ searchParams }: { searchParams: SP }) {
     return <p className="error">{tr("c.noPermission")}</p>;
 
   const sp = await searchParams;
-  const year = parseYear(sp.year);
+  const year = (await parseYear(sp.year));
   const q = (sp.q ?? "").trim();
   const month = (sp.month ?? "").trim(); // YYYY-MM
   const onlyBalance = sp.bal === "1";
@@ -29,23 +29,22 @@ export default async function AgyPage({ searchParams }: { searchParams: SP }) {
     const p = `%${q}%`;
     conds.push(
       or(
-        like(t.agencyCalls.ref, p),
-        like(t.agencyCalls.vesselName, p),
-        like(t.agencyCalls.owner, p),
-        like(t.agencyCalls.port, p),
-        like(t.agencyCalls.broker, p),
+        ilike(t.agencyCalls.ref, p),
+        ilike(t.agencyCalls.vesselName, p),
+        ilike(t.agencyCalls.owner, p),
+        ilike(t.agencyCalls.port, p),
+        ilike(t.agencyCalls.broker, p),
       )!,
     );
   }
   if (/^\d{4}-\d{2}$/.test(month))
     conds.push(like(t.agencyCalls.arrivalDate, `${month}%`));
 
-  const all = db
-    .select()
-    .from(t.agencyCalls)
-    .where(and(...conds))
-    .orderBy(desc(t.agencyCalls.ref), asc(t.agencyCalls.createdAt))
-    .all() as unknown as AgyRow[];
+  const all = (await db
+      .select()
+      .from(t.agencyCalls)
+      .where(and(...conds))
+      .orderBy(desc(t.agencyCalls.ref), asc(t.agencyCalls.createdAt))) as unknown as AgyRow[];
 
   const hasBalance = (r: AgyRow) => {
     const b = balanceOf(r);
@@ -77,7 +76,7 @@ export default async function AgyPage({ searchParams }: { searchParams: SP }) {
         year={year}
         rows={rows}
         canEdit={canByCode(user, "AGENCY", "FULL")}
-        pics={agencyPics()}
+        pics={(await agencyPics())}
         yearDir={yearDir}
         filters={{ q, month, onlyBalance, balanceCount }}
       />

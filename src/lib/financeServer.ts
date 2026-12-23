@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { and, eq, inArray, like, ne } from "drizzle-orm";
-import { db, t } from "@/db";
+import { db, t, first } from "@/db";
 import { canByCode, type CurrentUser } from "./auth";
 import { financeAccess, portfolio, type Job } from "./portfolio";
 import { workingYear } from "./numbering";
@@ -21,50 +21,14 @@ export const seesAllFinance = (u: CurrentUser) => canApproveFinance(u) || financ
 
 // ───────── references: EXP27-0001, RMB27-001, ADV27-001 ─────────
 
-export function nextFinanceRef(kind: "EXP" | "RMB" | "ADV") {
-  const year = workingYear("AGY");
+export async function nextFinanceRef(kind: "EXP" | "RMB" | "ADV") {
+  const year = (await workingYear("AGY"));
   const prefix = `${kind}${String(year).slice(-2)}-`;
   const col = kind === "EXP" ? t.expenses.ref : kind === "RMB" ? t.reimbursements.ref : t.advances.ref;
   const table = kind === "EXP" ? t.expenses : kind === "RMB" ? t.reimbursements : t.advances;
-  const rows = db.select({ ref: col }).from(table).where(like(col, prefix + "%")).all();
+  const rows = (await db.select({ ref: col }).from(table).where(like(col, prefix + "%")));
   const n = rows.reduce((m, r) => Math.max(m, Number(r.ref.slice(prefix.length)) || 0), 0);
   return prefix + String(n + 1).padStart(kind === "EXP" ? 4 : 3, "0");
-}
-
-// ───────── file storage (stored once per SHA-256) ─────────
-
-const dataDir = () =>
-  process.env.FILES_DIR ||
-  path.join(path.dirname(process.env.DATABASE_FILE || path.join(process.cwd(), "data", "idc.db")));
-
-const safeExt = (name: string) => (path.extname(name).toLowerCase().match(/^\.[a-z0-9]{1,6}$/) ? path.extname(name).toLowerCase() : "");
-
-export function storeReceipt(buf: Buffer, name: string) {
-  const sha256 = crypto.createHash("sha256").update(buf).digest("hex");
-  const dir = path.join(dataDir(), "receipts");
-  fs.mkdirSync(dir, { recursive: true });
-  const file = path.join(dir, sha256 + safeExt(name));
-  if (!fs.existsSync(file)) fs.writeFileSync(file, buf);
-  return { sha256, stored: path.basename(file) };
-}
-
-export function receiptPath(sha256: string, name: string) {
-  return path.join(dataDir(), "receipts", sha256 + safeExt(name));
-}
-
-/** Job documents live in data/job-files/<job code>/<folder>/ — real folders, one set per job. */
-export function jobFolderDir(code: string, folder?: string) {
-  const base = path.join(dataDir(), "job-files", code.replace(/[^A-Za-z0-9-]/g, "_"));
-  return folder ? path.join(base, folder.replace(/[^a-z0-9-]/gi, "_")) : base;
-}
-
-export function storeJobFile(code: string, folder: string, buf: Buffer, name: string) {
-  const dir = jobFolderDir(code, folder);
-  fs.mkdirSync(dir, { recursive: true });
-  const clean = name.replace(/[\\/:*?"<>|]/g, "-").trim() || "file";
-  const stored = `${Date.now()}-${crypto.randomBytes(3).toString("hex")}-${clean}`;
-  fs.writeFileSync(path.join(dir, stored), buf);
-  return stored;
 }
 
 // ───────── allocation targets ─────────
@@ -72,8 +36,8 @@ export function storeJobFile(code: string, folder: string, buf: Buffer, name: st
 /** A target is "masterId" (general AGY cost) or "masterId:serviceJobId". */
 export type Target = { masterId: string; serviceJobId: string | null };
 
-export function parseTargets(values: string[], u: CurrentUser): Target[] | string {
-  const visible = new Map(portfolio(u).map((j) => [j.id, j]));
+export async function parseTargets(values: string[], u: CurrentUser): Promise<Target[] | string> {
+  const visible = new Map((await portfolio(u)).map((j) => [j.id, j]));
   const seen = new Set<string>();
   const out: Target[] = [];
   for (const v of values) {
@@ -97,7 +61,7 @@ export function parseTargets(values: string[], u: CurrentUser): Target[] | strin
 
 export type DupFlag = { id: string; ref: string; reason: "file" | "invoice" | "amount" };
 
-export function findDuplicates(e: {
+export async function findDuplicates(e: {
   id?: string;
   amountVnd: number;
   expenseDate: string;
@@ -105,15 +69,14 @@ export function findDuplicates(e: {
   invoiceNo: string | null;
   employeeId: string | null;
   hashes: string[];
-}): DupFlag[] {
+}): Promise<DupFlag[]> {
   const flags = new Map<string, DupFlag>();
-  const others = db
-    .select()
-    .from(t.expenses)
-    .where(e.id ? and(ne(t.expenses.id, e.id), ne(t.expenses.status, "REJECTED")) : ne(t.expenses.status, "REJECTED"))
-    .all();
+  const others = (await db
+      .select()
+      .from(t.expenses)
+      .where(e.id ? and(ne(t.expenses.id, e.id), ne(t.expenses.status, "REJECTED")) : ne(t.expenses.status, "REJECTED")));
   if (e.hashes.length) {
-    const files = db.select().from(t.expenseFiles).where(inArray(t.expenseFiles.sha256, e.hashes)).all();
+    const files = (await db.select().from(t.expenseFiles).where(inArray(t.expenseFiles.sha256, e.hashes)));
     for (const f of files) {
       const o = others.find((x) => x.id === f.expenseId);
       if (o) flags.set(o.id, { id: o.id, ref: o.ref, reason: "file" });
@@ -134,11 +97,11 @@ export function findDuplicates(e: {
   return [...flags.values()];
 }
 
-export function duplicatesOf(expenseId: string) {
-  const e = db.select().from(t.expenses).where(eq(t.expenses.id, expenseId)).get();
+export async function duplicatesOf(expenseId: string) {
+  const e = (await first(db.select().from(t.expenses).where(eq(t.expenses.id, expenseId))));
   if (!e) return [];
-  const hashes = db.select({ h: t.expenseFiles.sha256 }).from(t.expenseFiles).where(eq(t.expenseFiles.expenseId, e.id)).all().map((x) => x.h);
-  return findDuplicates({ ...e, hashes });
+  const hashes = (await db.select({ h: t.expenseFiles.sha256 }).from(t.expenseFiles).where(eq(t.expenseFiles.expenseId, e.id))).map((x) => x.h);
+  return (await findDuplicates({ ...e, hashes }));
 }
 
 export const dupReason = (r: DupFlag["reason"], vi: boolean) =>
@@ -151,8 +114,8 @@ export const dupReason = (r: DupFlag["reason"], vi: boolean) =>
 // ───────── advances ─────────
 
 /** Approved expenses paid from an advance, and what is left to settle. */
-export function advanceBalance(a: typeof t.advances.$inferSelect) {
-  const exps = db.select().from(t.expenses).where(eq(t.expenses.advanceId, a.id)).all();
+export async function advanceBalance(a: typeof t.advances.$inferSelect) {
+  const exps = (await db.select().from(t.expenses).where(eq(t.expenses.advanceId, a.id)));
   const applied = exps.filter((x) => x.status === "APPROVED").reduce((s, x) => s + x.amountVnd, 0);
   const pending = exps.filter((x) => x.status === "SUBMITTED").reduce((s, x) => s + x.amountVnd, 0);
   const issued = a.status === "ISSUED" || a.status === "SETTLED" ? a.amountVnd : 0;
@@ -174,19 +137,17 @@ export type ServiceLine = {
 };
 
 /** Revenue: issued client invoices (existing invoice records). Costs: approved expense allocations. */
-export function jobFinance(master: Job, all: Job[]) {
+export async function jobFinance(master: Job, all: Job[]) {
   const kids = all.filter((x) => x.masterId === master.id);
   const ids = [master.id, ...kids.map((k) => k.id)];
-  const allocs = db
-    .select({ a: t.expenseAllocations, e: t.expenses })
-    .from(t.expenseAllocations)
-    .innerJoin(t.expenses, eq(t.expenses.id, t.expenseAllocations.expenseId))
-    .where(eq(t.expenseAllocations.masterId, master.id))
-    .all();
-  const invoices = db
-    .select()
-    .from(t.records)
-    .all()
+  const allocs = (await db
+      .select({ a: t.expenseAllocations, e: t.expenses })
+      .from(t.expenseAllocations)
+      .innerJoin(t.expenses, eq(t.expenses.id, t.expenseAllocations.expenseId))
+      .where(eq(t.expenseAllocations.masterId, master.id)));
+  const invoices = (await db
+      .select()
+      .from(t.records))
     .filter((r) => r.kind === "invoice" && r.state === "issued" && r.jobId && ids.includes(r.jobId));
 
   const lines: ServiceLine[] = [];
@@ -222,19 +183,14 @@ export function jobFinance(master: Job, all: Job[]) {
   if (!hasAgency(master))
     total.revenue += invoices.filter((r) => r.jobId === master.id).reduce((s, r) => s + (r.amount || 0), 0);
 
-  const advanceRows = db.select().from(t.advances).where(eq(t.advances.masterId, master.id)).all();
-  const advances = advanceRows
-    .filter((a) => a.status === "ISSUED")
-    .reduce((s, a) => s + Math.max(0, advanceBalance(a).balance), 0);
+  const advanceRows = (await db.select().from(t.advances).where(eq(t.advances.masterId, master.id)));
+  const issuedRows = advanceRows.filter((a) => a.status === "ISSUED");
+  const advances = (await Promise.all(issuedRows.map((a) => advanceBalance(a)))).reduce(
+    (s, b) => s + Math.max(0, b.balance),
+    0,
+  );
 
   return { lines, total: { ...total, profit: total.revenue - total.expenses, advances }, allocs };
 }
 
 /** Create a job's document folders on disk as soon as the job exists. */
-export function ensureJobFolders(code: string, service: string | null) {
-  try {
-    for (const [key] of foldersFor(service)) fs.mkdirSync(jobFolderDir(code, key), { recursive: true });
-  } catch {
-    /* folders are also created on first upload */
-  }
-}

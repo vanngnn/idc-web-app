@@ -64,7 +64,7 @@ export function UserButtons({
         <button
           className="btn btn-sm"
           disabled={pending}
-          onClick={() => start(() => toggleActive(user.id))}
+          onClick={() => start(async () => (await toggleActive(user.id)))}
         >
           {user.active ? t("usr.deactivate") : t("usr.activate")}
         </button>

@@ -12,15 +12,14 @@ import { DeleteFileButton, UploadToFolder } from "./JobDocsUI";
 const size = (n: number) => (n < 1024 * 1024 ? `${Math.ceil(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
 /** Tài liệu tab: the job's service-specific folders, then the files in the open folder. */
-export function JobDocuments({ j, u, lang, folder }: { j: Job; u: CurrentUser; lang: "vi" | "en"; folder?: string }) {
+export async function JobDocuments({ j, u, lang, folder }: { j: Job; u: CurrentUser; lang: "vi" | "en"; folder?: string }) {
   const vi = lang === "vi";
   const folders = foldersFor(j.service);
-  const files = db
-    .select()
-    .from(t.jobFiles)
-    .where(and(eq(t.jobFiles.jobId, j.id), isNull(t.jobFiles.deletedAt)))
-    .all();
-  const users = new Map(db.select({ id: t.users.id, n: t.users.fullName }).from(t.users).all().map((x) => [x.id, x.n]));
+  const files = (await db
+      .select()
+      .from(t.jobFiles)
+      .where(and(eq(t.jobFiles.jobId, j.id), isNull(t.jobFiles.deletedAt))));
+  const users = new Map((await db.select({ id: t.users.id, n: t.users.fullName }).from(t.users)).map((x) => [x.id, x.n]));
   const open = folders.find((f) => f[0] === folder);
   const editor = canEditJobDept(u, j.departmentId);
 

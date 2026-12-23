@@ -14,11 +14,10 @@ export default async function Reimbursements() {
   const u = await requireUser();
   if (!canApproveFinance(u)) redirect("/my-expenses");
   const vi = (await getLang()) === "vi";
-  const users = new Map(db.select({ id: t.users.id, n: t.users.fullName }).from(t.users).all().map((x) => [x.id, x.n]));
-  const open = db
-    .select()
-    .from(t.expenses)
-    .all()
+  const users = new Map((await db.select({ id: t.users.id, n: t.users.fullName }).from(t.users)).map((x) => [x.id, x.n]));
+  const open = (await db
+      .select()
+      .from(t.expenses))
     .filter((e) => e.paidBy === "EMPLOYEE" && e.status === "APPROVED" && !e.reimbursementId && e.employeeId);
   const due = [...new Set(open.map((e) => e.employeeId!))]
     .map((id) => {
@@ -32,7 +31,7 @@ export default async function Reimbursements() {
       };
     })
     .sort((a, b) => b.amount - a.amount);
-  const history = db.select().from(t.reimbursements).orderBy(desc(t.reimbursements.createdAt)).limit(100).all();
+  const history = (await db.select().from(t.reimbursements).orderBy(desc(t.reimbursements.createdAt)).limit(100));
   return (
     <div className="space-y-4">
       <div>

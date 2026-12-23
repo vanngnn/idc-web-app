@@ -20,9 +20,9 @@ export default async function Receipts({ searchParams }: { searchParams: Promise
   const vi = (await getLang()) === "vi";
   const sp = await searchParams;
   const q = (sp.q ?? "").trim().toLowerCase();
-  const expenses = new Map(listExpenses(u).filter((e) => e.status !== "DRAFT").map((e) => [e.id, e]));
-  const users = new Map(db.select({ id: t.users.id, n: t.users.fullName }).from(t.users).all().map((x) => [x.id, x.n]));
-  const files = db.select().from(t.expenseFiles).orderBy(desc(t.expenseFiles.createdAt)).all();
+  const expenses = new Map((await listExpenses(u)).filter((e) => e.status !== "DRAFT").map((e) => [e.id, e]));
+  const users = new Map((await db.select({ id: t.users.id, n: t.users.fullName }).from(t.users)).map((x) => [x.id, x.n]));
+  const files = (await db.select().from(t.expenseFiles).orderBy(desc(t.expenseFiles.createdAt)));
   // same file attached to more than one expense = reused receipt
   const uses = new Map<string, number>();
   for (const f of files) if (expenses.has(f.expenseId)) uses.set(f.sha256, (uses.get(f.sha256) ?? 0) + 1);

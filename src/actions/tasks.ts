@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { eq } from "drizzle-orm";
-import { db, t } from "@/db";
+import { db, t, first, one } from "@/db";
 import type { TaskStatus } from "@/db/schema";
 import {
   requireUser,
@@ -39,7 +39,7 @@ export async function saveTask(
 
   const jobId = str(fd.get("jobId"));
   const job = jobId
-    ? db.select().from(t.jobs).where(eq(t.jobs.id, jobId)).get()
+    ? (await first(db.select().from(t.jobs).where(eq(t.jobs.id, jobId))))
     : undefined;
   const departmentId = str(fd.get("departmentId")) ?? job?.departmentId ?? null;
   const status = STATUSES.includes(fd.get("status") as TaskStatus)
@@ -57,7 +57,7 @@ export async function saveTask(
   const viewers = fd.getAll("viewers").map(String).filter(Boolean);
 
   const original = id
-    ? db.select().from(t.tasks).where(eq(t.tasks.id, id)).get()
+    ? (await first(db.select().from(t.tasks).where(eq(t.tasks.id, id))))
     : undefined;
   if (
     (!original || original.departmentId !== departmentId) &&
@@ -78,7 +78,7 @@ export async function saveTask(
     const before = original;
     if (!before) return { error: "Not found" };
     if (!canEditTask(user, before)) return { error: tr("c.noPermission") };
-    db.update(t.tasks).set(values).where(eq(t.tasks.id, id)).run();
+    await db.update(t.tasks).set(values).where(eq(t.tasks.id, id));
     const d = diff(before, values, [
       "title",
       "status",
@@ -87,41 +87,39 @@ export async function saveTask(
       "dueDate",
       "jobId",
     ]);
-    audit(
-      user.id,
-      before.status !== status ? "task.status" : "task.update",
-      "Task",
-      [title, d].filter(Boolean).join("; "),
-      id,
-    );
+    (await audit(
+            user.id,
+            before.status !== status ? "task.status" : "task.update",
+            "Task",
+            [title, d].filter(Boolean).join("; "),
+            id,
+          ));
     taskId = id;
   } else {
-    taskId = db
-      .insert(t.tasks)
-      .values({ ...values, createdById: user.id })
-      .returning({ id: t.tasks.id })
-      .get().id;
-    audit(user.id, "task.create", "Task", title, taskId);
+    taskId = (await one(db
+          .insert(t.tasks)
+          .values({ ...values, createdById: user.id })
+          .returning({ id: t.tasks.id }))).id;
+    (await audit(user.id, "task.create", "Task", title, taskId));
   }
 
-  db.delete(t.taskViewers).where(eq(t.taskViewers.taskId, taskId)).run();
+  await db.delete(t.taskViewers).where(eq(t.taskViewers.taskId, taskId));
   for (const v of new Set(viewers))
-    db.insert(t.taskViewers).values({ taskId, userId: v }).run();
+    await db.insert(t.taskViewers).values({ taskId, userId: v });
 
   if (!id && values.dueDate && (step === 1 || step === 7)) {
     for (let i = 1; i < (step === 1 ? 7 : 4); i++) {
-      const repeat = db
-        .insert(t.tasks)
-        .values({
-          ...values,
-          createdById: user.id,
-          dueDate: addDaysIso(values.dueDate, i * step),
-        })
-        .returning()
-        .get();
+      const repeat = (await one(db
+              .insert(t.tasks)
+              .values({
+                ...values,
+                createdById: user.id,
+                dueDate: addDaysIso(values.dueDate, i * step),
+              })
+              .returning()));
       for (const userId of new Set(viewers))
-        db.insert(t.taskViewers).values({ taskId: repeat.id, userId }).run();
-      audit(user.id, "task.create", "Task", title, repeat.id);
+        await db.insert(t.taskViewers).values({ taskId: repeat.id, userId });
+      (await audit(user.id, "task.create", "Task", title, repeat.id));
     }
   }
   if (original?.jobId && original.jobId !== values.jobId)
@@ -136,31 +134,31 @@ export async function setTaskStatus(
 ): Promise<ActionResult> {
   const user = await requireUser();
   if (!STATUSES.includes(status)) return { error: "Bad status" };
-  const task = db.select().from(t.tasks).where(eq(t.tasks.id, id)).get();
+  const task = (await first(db.select().from(t.tasks).where(eq(t.tasks.id, id))));
   if (!task) return { error: "Not found" };
   if (!canMoveTask(user, task))
     return { error: "Không có quyền / Permission denied" };
   if (task.status === status) return { ok: true };
-  db.update(t.tasks).set({ status }).where(eq(t.tasks.id, id)).run();
-  audit(
-    user.id,
-    "task.status",
-    "Task",
-    `${task.title}: ${task.status} -> ${status}`,
-    id,
-  );
+  await db.update(t.tasks).set({ status }).where(eq(t.tasks.id, id));
+  (await audit(
+        user.id,
+        "task.status",
+        "Task",
+        `${task.title}: ${task.status} -> ${status}`,
+        id,
+      ));
   revalidate(task.jobId);
   return { ok: true };
 }
 
 export async function deleteTask(id: string): Promise<ActionResult> {
   const user = await requireUser();
-  const task = db.select().from(t.tasks).where(eq(t.tasks.id, id)).get();
+  const task = (await first(db.select().from(t.tasks).where(eq(t.tasks.id, id))));
   if (!task) return { ok: true };
   if (!canEditTask(user, task))
     return { error: "Không có quyền / Permission denied" };
-  db.delete(t.tasks).where(eq(t.tasks.id, id)).run();
-  audit(user.id, "task.delete", "Task", task.title, id);
+  await db.delete(t.tasks).where(eq(t.tasks.id, id));
+  (await audit(user.id, "task.delete", "Task", task.title, id));
   revalidate(task.jobId);
   return { ok: true };
 }

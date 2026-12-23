@@ -36,9 +36,9 @@ export async function JobIndex({ sp }: { sp: Filters }) {
   const u = await requireUser(),
     { lang, t } = await getT(),
     vi = lang === "vi",
-    opts = formOptions(u, lang),
-    all = portfolio(u),
-    tasks = loadVisibleTasks(u);
+    opts = (await formOptions(u, lang)),
+    all = (await portfolio(u)),
+    tasks = (await loadVisibleTasks(u));
   const ref = all.find((j) => j.code === sp.ref);
   if (ref) redirect("/jobs/" + ref.id);
   const q = sp.q?.trim().toLowerCase() || "";
@@ -92,7 +92,7 @@ export async function JobIndex({ sp }: { sp: Filters }) {
             lang={lang}
             initialClient={sp.customer}
             label={vi ? "+ Tạo AGY" : "+ New AGY"}
-            preview={nextJobCode("AGY")}
+            preview={(await nextJobCode("AGY"))}
             allowed={codes.filter((c) => canByCode(u, services[c], "FULL"))}
           />
         )}

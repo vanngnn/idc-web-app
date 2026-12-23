@@ -1,9 +1,9 @@
 import { eq } from "drizzle-orm";
-import { db, t } from "@/db";
+import { db, t, first } from "@/db";
 import { fmtStamp } from "@/lib/dates";
 
 /** Exact creation time + creator, last update and completion, for a record's detail page. */
-export function RecordStamp({
+export async function RecordStamp({
   vi,
   createdAt,
   createdById,
@@ -20,7 +20,7 @@ export function RecordStamp({
   added?: boolean;
 }) {
   const creator = createdById
-    ? db.select({ n: t.users.fullName }).from(t.users).where(eq(t.users.id, createdById)).get()?.n
+    ? (await first(db.select({ n: t.users.fullName }).from(t.users).where(eq(t.users.id, createdById))))?.n
     : null;
   const items: [string, string][] = [
     [

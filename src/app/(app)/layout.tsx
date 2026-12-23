@@ -27,7 +27,7 @@ export default async function AppLayout({
   const { t, lang } = await getT();
   const theme = (await cookies()).get("theme")?.value ?? "system";
   const until = addDaysIso(todayIso(), 3);
-  const count = loadVisibleTasks(user).filter(
+  const count = (await loadVisibleTasks(user)).filter(
     (x) =>
       x.assigneeId === user.id &&
       x.status !== "DONE" &&
@@ -50,7 +50,7 @@ export default async function AppLayout({
       approver={canApproveFinance(user)}
       approvals={
         canApproveFinance(user)
-          ? db.select({ id: tables.expenses.id }).from(tables.expenses).where(eq(tables.expenses.status, "SUBMITTED")).all().length
+          ? (await db.select({ id: tables.expenses.id }).from(tables.expenses).where(eq(tables.expenses.status, "SUBMITTED"))).length
           : 0
       }
     >

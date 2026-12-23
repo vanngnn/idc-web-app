@@ -20,7 +20,7 @@ import type { Lang } from "@/lib/i18n";
 import { RecordForm } from "./RecordForm";
 import { JobFormButton } from "./JobForm";
 
-export function Ledger({
+export async function Ledger({
   jobs,
   rows,
   lang,
@@ -35,7 +35,7 @@ export function Ledger({
 }) {
   const l = (vi: string, en: string) => (lang === "vi" ? vi : en),
     title = (k: string) => label(lang, k),
-    opts = formOptions(u, lang);
+    opts = (await formOptions(u, lang));
   const sales = canEditOtherServices(u),
     finance = canByCode(u, "ACCOUNTING", "FULL"),
     summary = totals(rows);

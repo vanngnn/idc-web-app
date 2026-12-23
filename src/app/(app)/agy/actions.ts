@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { revalidatePath } from "next/cache";
 import { and, eq, ne } from "drizzle-orm";
-import { db, t } from "@/db";
+import { db, t, first, one } from "@/db";
 import { requireUser, canByCode, assert } from "@/lib/auth";
 import type { LoadType } from "@/db/schema";
 import { audit, diff } from "@/lib/audit";
@@ -71,18 +71,17 @@ export async function saveVoyage(
   if (!vesselName || !year) return { error: tr("err.required") };
 
   const existing = id
-    ? db.select().from(t.agencyCalls).where(eq(t.agencyCalls.id, id)).get()
+    ? (await first(db.select().from(t.agencyCalls).where(eq(t.agencyCalls.id, id))))
     : undefined;
-  const ref = (existing?.ref ?? nextAgyRef(year)).toUpperCase();
-  const clash = db
-    .select({ id: t.agencyCalls.id })
-    .from(t.agencyCalls)
-    .where(
-      id
-        ? and(eq(t.agencyCalls.ref, ref), ne(t.agencyCalls.id, id))
-        : eq(t.agencyCalls.ref, ref),
-    )
-    .get();
+  const ref = (existing?.ref ?? (await nextAgyRef(year))).toUpperCase();
+  const clash = (await first(db
+      .select({ id: t.agencyCalls.id })
+      .from(t.agencyCalls)
+      .where(
+        id
+          ? and(eq(t.agencyCalls.ref, ref), ne(t.agencyCalls.id, id))
+          : eq(t.agencyCalls.ref, ref),
+      )));
   if (clash) return { error: tr("err.refTaken") };
 
   const loadType = str(fd.get("loadType"));
@@ -137,29 +136,27 @@ export async function saveVoyage(
   }
 
   if (existing) {
-    db.update(t.agencyCalls)
-      .set({ ...values, tripAccountPdf })
-      .where(eq(t.agencyCalls.id, existing.id))
-      .run();
+    await db.update(t.agencyCalls)
+            .set({ ...values, tripAccountPdf })
+            .where(eq(t.agencyCalls.id, existing.id));
     const changes = diff(existing as Record<string, unknown>, values, [
       ...AUDITED,
     ]);
-    audit(
-      user.id,
-      "agy.update",
-      "AgencyCall",
-      [ref, changes, pdfNote].filter(Boolean).join("; "),
-      existing.id,
-    );
+    (await audit(
+            user.id,
+            "agy.update",
+            "AgencyCall",
+            [ref, changes, pdfNote].filter(Boolean).join("; "),
+            existing.id,
+          ));
   } else {
-    const row = db
-      .insert(t.agencyCalls)
-      .values({ ...values, tripAccountPdf })
-      .returning({ id: t.agencyCalls.id })
-      .get();
-    audit(user.id, "agy.create", "AgencyCall", ref, row.id);
+    const row = (await one(db
+          .insert(t.agencyCalls)
+          .values({ ...values, tripAccountPdf })
+          .returning({ id: t.agencyCalls.id })));
+    (await audit(user.id, "agy.create", "AgencyCall", ref, row.id));
     if (pdfNote)
-      audit(user.id, "agy.update", "AgencyCall", `${ref}; ${pdfNote}`, row.id);
+      (await audit(user.id, "agy.update", "AgencyCall", `${ref}; ${pdfNote}`, row.id));
   }
   revalidatePath("/agy");
   return { ok: true };
@@ -170,23 +167,21 @@ export async function updatePic(
   pic: string,
 ): Promise<ActionResult> {
   const user = await requireAgencyEditor();
-  const row = db
-    .select()
-    .from(t.agencyCalls)
-    .where(eq(t.agencyCalls.id, id))
-    .get();
+  const row = (await first(db
+      .select()
+      .from(t.agencyCalls)
+      .where(eq(t.agencyCalls.id, id))));
   if (!row) return { error: "Not found" };
-  db.update(t.agencyCalls)
-    .set({ pic: pic || null })
-    .where(eq(t.agencyCalls.id, id))
-    .run();
-  audit(
-    user.id,
-    "agy.update",
-    "AgencyCall",
-    `${row.ref}; PIC: ${pic || "-"}`,
-    id,
-  );
+  await db.update(t.agencyCalls)
+        .set({ pic: pic || null })
+        .where(eq(t.agencyCalls.id, id));
+  (await audit(
+        user.id,
+        "agy.update",
+        "AgencyCall",
+        `${row.ref}; PIC: ${pic || "-"}`,
+        id,
+      ));
   revalidatePath("/agy");
   return { ok: true };
 }
@@ -218,24 +213,22 @@ export async function importVoyagesFromFolder(
     if (!m) continue;
     const ref = m[1].replace(/\s/g, "").toUpperCase();
     if (
-      db
-        .select({ id: t.agencyCalls.id })
-        .from(t.agencyCalls)
-        .where(eq(t.agencyCalls.ref, ref))
-        .get()
+      (await first(db
+                .select({ id: t.agencyCalls.id })
+                .from(t.agencyCalls)
+                .where(eq(t.agencyCalls.ref, ref))))
     )
       continue;
-    db.insert(t.agencyCalls)
-      .values({
-        year,
-        ref,
-        vesselName: m[2].trim().toUpperCase(),
-        folderName: name,
-      })
-      .run();
+    await db.insert(t.agencyCalls)
+            .values({
+              year,
+              ref,
+              vesselName: m[2].trim().toUpperCase(),
+              folderName: name,
+            });
     n++;
   }
-  audit(user.id, "agy.import", "AgencyCall", `${n} tàu từ thư mục`);
+  (await audit(user.id, "agy.import", "AgencyCall", `${n} tàu từ thư mục`));
   revalidatePath("/agy");
   return { ok: true, message: tr("agy.imported", { n }) };
 }
@@ -246,11 +239,10 @@ export async function openVoyageFolder(id: string): Promise<ActionResult> {
   const { t: tr } = await getT();
   if (!(await isLocalRequest()))
     return { error: tr("c.importFolderLocalOnly") };
-  const row = db
-    .select()
-    .from(t.agencyCalls)
-    .where(eq(t.agencyCalls.id, id))
-    .get();
+  const row = (await first(db
+      .select()
+      .from(t.agencyCalls)
+      .where(eq(t.agencyCalls.id, id))));
   if (!row) return { error: "Not found" };
   const abs = resolveInRoot(
     agyVoyageRel(

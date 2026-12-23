@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { and, eq, inArray, isNull } from "drizzle-orm";
-import { db, t } from "@/db";
+import { storeJobFile, storeReceipt } from "@/lib/storage";
+import { db, t, first, one } from "@/db";
 import type { PaidBy } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/audit";
@@ -18,8 +19,6 @@ import {
   findDuplicates,
   nextFinanceRef,
   parseTargets,
-  storeJobFile,
-  storeReceipt,
   type DupFlag,
 } from "@/lib/financeServer";
 
@@ -45,7 +44,7 @@ export async function saveExpense(_p: SaveResult | undefined, fd: FormData): Pro
   const accountant = canApproveFinance(u);
 
   const id = f("id");
-  const old = id ? db.select().from(t.expenses).where(eq(t.expenses.id, id)).get() : undefined;
+  const old = id ? (await first(db.select().from(t.expenses).where(eq(t.expenses.id, id)))) : undefined;
   if (id && !old) return { error: "Not found" };
   if (old) {
     const mine = old.createdById === u.id || old.employeeId === u.id;
@@ -79,13 +78,13 @@ export async function saveExpense(_p: SaveResult | undefined, fd: FormData): Pro
   let advanceId: string | null = null;
   if (paidBy === "ADVANCE") {
     advanceId = f("advanceId");
-    const adv = advanceId ? db.select().from(t.advances).where(eq(t.advances.id, advanceId)).get() : undefined;
+    const adv = advanceId ? (await first(db.select().from(t.advances).where(eq(t.advances.id, advanceId)))) : undefined;
     if (!adv || adv.status !== "ISSUED" || adv.employeeId !== employeeId)
       return { error: l("Chọn khoản tạm ứng đã chi cho nhân viên này", "Choose an issued advance for this employee") };
   }
 
   const overhead = fd.get("overhead") === "1";
-  const targets = overhead ? [] : parseTargets(fd.getAll("targets").map(String), u);
+  const targets = overhead ? [] : (await parseTargets(fd.getAll("targets").map(String), u));
   if (typeof targets === "string") return { error: l("Hồ sơ / dịch vụ không hợp lệ", "Invalid job or service") };
   if (!overhead && targets.length === 0) return { error: l("Chọn ít nhất một hồ sơ hoặc dịch vụ", "Choose at least one job or service") };
 
@@ -95,7 +94,7 @@ export async function saveExpense(_p: SaveResult | undefined, fd: FormData): Pro
   for (const file of uploads) {
     if (file.size > 20 * 1024 * 1024) return { error: l(`Tệp ${file.name} lớn hơn 20 MB`, `${file.name} is larger than 20 MB`) };
     const buf = Buffer.from(await file.arrayBuffer());
-    const { sha256 } = storeReceipt(buf, file.name);
+    const { sha256 } = await storeReceipt(buf, file.name, file.type);
     stored.push({ name: file.name, mime: file.type, size: file.size, sha256 });
   }
   const removeFiles = fd.getAll("removeFile").map(String);
@@ -119,64 +118,58 @@ export async function saveExpense(_p: SaveResult | undefined, fd: FormData): Pro
     note: f("note"),
   };
 
-  const result = db.transaction(() => {
-    let expenseId: string, ref: string;
-    if (old) {
-      const status =
-        old.status === "APPROVED" ? "APPROVED" : submit ? "SUBMITTED" : old.status === "SUBMITTED" ? "SUBMITTED" : old.status;
-      db.update(t.expenses)
-        .set({ ...values, status, ...(submit && old.status !== "APPROVED" ? { submittedAt: new Date(), statusNote: null } : {}) })
-        .where(eq(t.expenses.id, old.id))
-        .run();
-      expenseId = old.id;
-      ref = old.ref;
-      db.delete(t.expenseAllocations).where(eq(t.expenseAllocations.expenseId, old.id)).run();
-      if (removeFiles.length)
-        db.delete(t.expenseFiles)
-          .where(and(eq(t.expenseFiles.expenseId, old.id), inArray(t.expenseFiles.id, removeFiles)))
-          .run();
-    } else {
-      ref = nextFinanceRef("EXP");
-      expenseId = db
-        .insert(t.expenses)
-        .values({
-          ...values,
-          ref,
-          status: submit ? "SUBMITTED" : "DRAFT",
-          submittedAt: submit ? new Date() : null,
-          createdById: u.id,
-        })
-        .returning({ id: t.expenses.id })
-        .get().id;
-    }
-    // equal split, exact to the đồng
-    const parts = equalSplit(amountVnd, targets.length);
-    targets.forEach((tg, i) =>
-      db.insert(t.expenseAllocations).values({ expenseId, masterId: tg.masterId, serviceJobId: tg.serviceJobId, amountVnd: parts[i] }).run(),
-    );
-    for (const s of stored)
-      db.insert(t.expenseFiles)
-        .values({ expenseId, fileName: s.name, mime: s.mime, size: s.size, sha256: s.sha256, uploadedById: u.id })
-        .run();
-    return { expenseId, ref };
-  });
+  const result = await db.transaction(async () => {
+      let expenseId: string, ref: string;
+      if (old) {
+        const status =
+          old.status === "APPROVED" ? "APPROVED" : submit ? "SUBMITTED" : old.status === "SUBMITTED" ? "SUBMITTED" : old.status;
+        await db.update(t.expenses)
+                  .set({ ...values, status, ...(submit && old.status !== "APPROVED" ? { submittedAt: new Date(), statusNote: null } : {}) })
+                  .where(eq(t.expenses.id, old.id));
+        expenseId = old.id;
+        ref = old.ref;
+        await db.delete(t.expenseAllocations).where(eq(t.expenseAllocations.expenseId, old.id));
+        if (removeFiles.length)
+          await db.delete(t.expenseFiles)
+                      .where(and(eq(t.expenseFiles.expenseId, old.id), inArray(t.expenseFiles.id, removeFiles)));
+      } else {
+        ref = (await nextFinanceRef("EXP"));
+        expenseId = (await one(db
+                .insert(t.expenses)
+                .values({
+                  ...values,
+                  ref,
+                  status: submit ? "SUBMITTED" : "DRAFT",
+                  submittedAt: submit ? new Date() : null,
+                  createdById: u.id,
+                })
+                .returning({ id: t.expenses.id }))).id;
+      }
+      // equal split, exact to the đồng
+      const parts = equalSplit(amountVnd, targets.length);
+      for (const [i, tg] of targets.entries())
+        await db.insert(t.expenseAllocations).values({ expenseId, masterId: tg.masterId, serviceJobId: tg.serviceJobId, amountVnd: parts[i] });
+      for (const s of stored)
+        await db.insert(t.expenseFiles)
+                  .values({ expenseId, fileName: s.name, mime: s.mime, size: s.size, sha256: s.sha256, uploadedById: u.id });
+      return { expenseId, ref };
+    });
 
-  audit(
-    u.id,
-    old ? (old.status === "APPROVED" ? "expense.adjust" : submit ? "expense.submit" : "expense.update") : submit ? "expense.submit" : "expense.create",
-    "Expense",
-    [result.ref, vnd(amountVnd), targets.length > 1 ? `${targets.length} jobs` : null, f("changeReason")].filter(Boolean).join("; "),
-    result.expenseId,
-  );
+  (await audit(
+        u.id,
+        old ? (old.status === "APPROVED" ? "expense.adjust" : submit ? "expense.submit" : "expense.update") : submit ? "expense.submit" : "expense.create",
+        "Expense",
+        [result.ref, vnd(amountVnd), targets.length > 1 ? `${targets.length} jobs` : null, f("changeReason")].filter(Boolean).join("; "),
+        result.expenseId,
+      ));
 
-  const hashes = db
-    .select({ h: t.expenseFiles.sha256 })
-    .from(t.expenseFiles)
-    .where(eq(t.expenseFiles.expenseId, result.expenseId))
-    .all()
+  const hashes = (await db
+      .select({ h: t.expenseFiles.sha256 })
+      .from(t.expenseFiles)
+      .where(eq(t.expenseFiles.expenseId, result.expenseId)))
     .map((x) => x.h);
-  const duplicates = findDuplicates({ id: result.expenseId, amountVnd, expenseDate, merchant: values.merchant, invoiceNo: values.invoiceNo, employeeId, hashes });
-  if (duplicates.length) audit(u.id, "expense.duplicate_flag", "Expense", `${result.ref} ~ ${duplicates.map((d) => d.ref).join(", ")}`, result.expenseId);
+  const duplicates = (await findDuplicates({ id: result.expenseId, amountVnd, expenseDate, merchant: values.merchant, invoiceNo: values.invoiceNo, employeeId, hashes }));
+  if (duplicates.length) (await audit(u.id, "expense.duplicate_flag", "Expense", `${result.ref} ~ ${duplicates.map((d) => d.ref).join(", ")}`, result.expenseId));
 
   refresh();
   return { ok: true, id: result.expenseId, ref: result.ref, duplicates };
@@ -186,28 +179,27 @@ export async function saveExpense(_p: SaveResult | undefined, fd: FormData): Pro
 export async function decideExpense(id: string, decision: "approve" | "reject" | "return", note?: string) {
   const u = await requireUser();
   if (!canApproveFinance(u)) return { error: "Permission denied" };
-  const e = db.select().from(t.expenses).where(eq(t.expenses.id, id)).get();
+  const e = (await first(db.select().from(t.expenses).where(eq(t.expenses.id, id))));
   if (!e || e.status !== "SUBMITTED") return { error: "Not pending" };
   if (decision !== "approve" && !note?.trim()) return { error: "Reason required" };
-  db.update(t.expenses)
-    .set(
-      decision === "approve"
-        ? { status: "APPROVED", approvedById: u.id, approvedAt: new Date(), statusNote: null }
-        : { status: decision === "reject" ? "REJECTED" : "RETURNED", statusNote: note!.trim() },
-    )
-    .where(eq(t.expenses.id, id))
-    .run();
-  audit(u.id, "expense." + decision, "Expense", [e.ref, note].filter(Boolean).join("; "), id);
+  await db.update(t.expenses)
+        .set(
+          decision === "approve"
+            ? { status: "APPROVED", approvedById: u.id, approvedAt: new Date(), statusNote: null }
+            : { status: decision === "reject" ? "REJECTED" : "RETURNED", statusNote: note!.trim() },
+        )
+        .where(eq(t.expenses.id, id));
+  (await audit(u.id, "expense." + decision, "Expense", [e.ref, note].filter(Boolean).join("; "), id));
   refresh();
   return { ok: true };
 }
 
 export async function deleteDraftExpense(id: string) {
   const u = await requireUser();
-  const e = db.select().from(t.expenses).where(eq(t.expenses.id, id)).get();
+  const e = (await first(db.select().from(t.expenses).where(eq(t.expenses.id, id))));
   if (!e || e.status !== "DRAFT" || e.createdById !== u.id) return { error: "Not allowed" };
-  db.delete(t.expenses).where(eq(t.expenses.id, id)).run();
-  audit(u.id, "expense.delete", "Expense", e.ref, id);
+  await db.delete(t.expenses).where(eq(t.expenses.id, id));
+  (await audit(u.id, "expense.delete", "Expense", e.ref, id));
   refresh();
   return { ok: true };
 }
@@ -215,10 +207,10 @@ export async function deleteDraftExpense(id: string) {
 export async function markSupplierPaid(id: string) {
   const u = await requireUser();
   if (!canApproveFinance(u)) return { error: "Permission denied" };
-  const e = db.select().from(t.expenses).where(eq(t.expenses.id, id)).get();
+  const e = (await first(db.select().from(t.expenses).where(eq(t.expenses.id, id))));
   if (!e || e.status !== "APPROVED" || e.paidBy !== "SUPPLIER" || e.supplierPaidAt) return { error: "Not allowed" };
-  db.update(t.expenses).set({ supplierPaidAt: new Date() }).where(eq(t.expenses.id, id)).run();
-  audit(u.id, "expense.supplier_paid", "Expense", e.ref, id);
+  await db.update(t.expenses).set({ supplierPaidAt: new Date() }).where(eq(t.expenses.id, id));
+  (await audit(u.id, "expense.supplier_paid", "Expense", e.ref, id));
   refresh();
   return { ok: true };
 }
@@ -241,27 +233,25 @@ export async function payReimbursements(_p: { ok?: boolean; error?: string; mess
   const batch = employees.length > 1 ? `B${Date.now().toString(36).toUpperCase()}` : null;
   let total = 0,
     count = 0;
-  db.transaction(() => {
-    for (const emp of employees) {
-      const due = db
-        .select()
-        .from(t.expenses)
-        .where(and(eq(t.expenses.employeeId, emp), eq(t.expenses.paidBy, "EMPLOYEE"), eq(t.expenses.status, "APPROVED"), isNull(t.expenses.reimbursementId)))
-        .all();
-      if (!due.length) continue;
-      const amount = due.reduce((s, x) => s + x.amountVnd, 0);
-      const ref = nextFinanceRef("RMB");
-      const r = db
-        .insert(t.reimbursements)
-        .values({ ref, batch, employeeId: emp, amountVnd: amount, paidOn, method, reference, createdById: u.id })
-        .returning({ id: t.reimbursements.id })
-        .get();
-      db.update(t.expenses).set({ reimbursementId: r.id }).where(inArray(t.expenses.id, due.map((x) => x.id))).run();
-      audit(u.id, "reimbursement.pay", "Reimbursement", `${ref}; ${vnd(amount)}; ${due.map((x) => x.ref).join(", ")}`, r.id);
-      total += amount;
-      count++;
-    }
-  });
+  await db.transaction(async () => {
+        for (const emp of employees) {
+          const due = (await db
+                  .select()
+                  .from(t.expenses)
+                  .where(and(eq(t.expenses.employeeId, emp), eq(t.expenses.paidBy, "EMPLOYEE"), eq(t.expenses.status, "APPROVED"), isNull(t.expenses.reimbursementId))));
+          if (!due.length) continue;
+          const amount = due.reduce((s, x) => s + x.amountVnd, 0);
+          const ref = (await nextFinanceRef("RMB"));
+          const r = (await one(db
+                  .insert(t.reimbursements)
+                  .values({ ref, batch, employeeId: emp, amountVnd: amount, paidOn, method, reference, createdById: u.id })
+                  .returning({ id: t.reimbursements.id })));
+          await db.update(t.expenses).set({ reimbursementId: r.id }).where(inArray(t.expenses.id, due.map((x) => x.id)));
+          (await audit(u.id, "reimbursement.pay", "Reimbursement", `${ref}; ${vnd(amount)}; ${due.map((x) => x.ref).join(", ")}`, r.id));
+          total += amount;
+          count++;
+        }
+      });
   refresh();
   return {
     ok: true,
@@ -281,36 +271,34 @@ export async function requestAdvance(_p: { ok?: boolean; error?: string } | unde
   let employeeId = str(fd.get("employeeId")) ?? u.id;
   if (employeeId !== u.id && !canApproveFinance(u)) employeeId = u.id;
   const masterId = str(fd.get("masterId"));
-  if (masterId && !portfolio(u).some((j) => j.id === masterId && j.service === "AGY" && !j.masterId))
+  if (masterId && !(await portfolio(u)).some((j) => j.id === masterId && j.service === "AGY" && !j.masterId))
     return { error: "AGY" };
-  const ref = nextFinanceRef("ADV");
-  const row = db
-    .insert(t.advances)
-    .values({ ref, employeeId, masterId, purpose, amountVnd: amount, deadline: str(fd.get("deadline")), createdById: u.id })
-    .returning({ id: t.advances.id })
-    .get();
-  audit(u.id, "advance.request", "Advance", `${ref}; ${vnd(amount)}`, row.id);
+  const ref = (await nextFinanceRef("ADV"));
+  const row = (await one(db
+      .insert(t.advances)
+      .values({ ref, employeeId, masterId, purpose, amountVnd: amount, deadline: str(fd.get("deadline")), createdById: u.id })
+      .returning({ id: t.advances.id })));
+  (await audit(u.id, "advance.request", "Advance", `${ref}; ${vnd(amount)}`, row.id));
   refresh();
   return { ok: true };
 }
 
 export async function decideAdvance(id: string, decision: "approve" | "reject" | "cancel", note?: string) {
   const u = await requireUser();
-  const a = db.select().from(t.advances).where(eq(t.advances.id, id)).get();
+  const a = (await first(db.select().from(t.advances).where(eq(t.advances.id, id))));
   if (!a) return { error: "Not found" };
   if (decision === "cancel") {
     if (a.createdById !== u.id && !canApproveFinance(u)) return { error: "Permission denied" };
     if (a.status !== "SUBMITTED" && a.status !== "APPROVED") return { error: "Not allowed" };
-    db.update(t.advances).set({ status: "CANCELLED" }).where(eq(t.advances.id, id)).run();
+    await db.update(t.advances).set({ status: "CANCELLED" }).where(eq(t.advances.id, id));
   } else {
     if (!canApproveFinance(u) || a.status !== "SUBMITTED") return { error: "Not allowed" };
     if (decision === "reject" && !note?.trim()) return { error: "Reason required" };
-    db.update(t.advances)
-      .set(decision === "approve" ? { status: "APPROVED", approvedById: u.id } : { status: "REJECTED", statusNote: note!.trim() })
-      .where(eq(t.advances.id, id))
-      .run();
+    await db.update(t.advances)
+            .set(decision === "approve" ? { status: "APPROVED", approvedById: u.id } : { status: "REJECTED", statusNote: note!.trim() })
+            .where(eq(t.advances.id, id));
   }
-  audit(u.id, "advance." + decision, "Advance", [a.ref, note].filter(Boolean).join("; "), id);
+  (await audit(u.id, "advance." + decision, "Advance", [a.ref, note].filter(Boolean).join("; "), id));
   refresh();
   return { ok: true };
 }
@@ -318,18 +306,17 @@ export async function decideAdvance(id: string, decision: "approve" | "reject" |
 export async function issueAdvance(_p: { ok?: boolean; error?: string } | undefined, fd: FormData) {
   const u = await requireUser();
   const id = String(fd.get("id"));
-  const a = db.select().from(t.advances).where(eq(t.advances.id, id)).get();
+  const a = (await first(db.select().from(t.advances).where(eq(t.advances.id, id))));
   if (!canApproveFinance(u) || !a || a.status !== "APPROVED") return { error: "Not allowed" };
-  db.update(t.advances)
-    .set({
-      status: "ISSUED",
-      issuedOn: str(fd.get("issuedOn")) ?? todayIso(),
-      issueMethod: fd.get("method") === "CASH" ? "CASH" : "BANK",
-      issueReference: str(fd.get("reference")),
-    })
-    .where(eq(t.advances.id, id))
-    .run();
-  audit(u.id, "advance.issue", "Advance", `${a.ref}; ${vnd(a.amountVnd)}`, id);
+  await db.update(t.advances)
+        .set({
+          status: "ISSUED",
+          issuedOn: str(fd.get("issuedOn")) ?? todayIso(),
+          issueMethod: fd.get("method") === "CASH" ? "CASH" : "BANK",
+          issueReference: str(fd.get("reference")),
+        })
+        .where(eq(t.advances.id, id));
+  (await audit(u.id, "advance.issue", "Advance", `${a.ref}; ${vnd(a.amountVnd)}`, id));
   refresh();
   return { ok: true };
 }
@@ -340,25 +327,24 @@ export async function settleAdvance(_p: { ok?: boolean; error?: string } | undef
   const { lang } = await getT();
   const vi = lang === "vi";
   const id = String(fd.get("id"));
-  const a = db.select().from(t.advances).where(eq(t.advances.id, id)).get();
+  const a = (await first(db.select().from(t.advances).where(eq(t.advances.id, id))));
   if (!canApproveFinance(u) || !a || a.status !== "ISSUED") return { error: "Not allowed" };
-  const b = advanceBalance(a);
+  const b = (await advanceBalance(a));
   if (b.pending > 0)
     return { error: vi ? "Còn chi phí chờ duyệt trên khoản tạm ứng này" : "Expenses against this advance are still pending approval" };
   // balance > 0: employee returns it; < 0: company pays the shortfall
   const refunded = b.balance > 0 ? b.balance : 0;
   const extra = b.balance < 0 ? -b.balance : 0;
-  db.update(t.advances)
-    .set({
-      status: "SETTLED",
-      refundedVnd: a.refundedVnd + refunded,
-      extraPaidVnd: a.extraPaidVnd + extra,
-      settledOn: str(fd.get("settledOn")) ?? todayIso(),
-      statusNote: str(fd.get("note")),
-    })
-    .where(eq(t.advances.id, id))
-    .run();
-  audit(u.id, "advance.settle", "Advance", `${a.ref}; ${refunded ? "refund " + vnd(refunded) : extra ? "extra " + vnd(extra) : "balanced"}`, id);
+  await db.update(t.advances)
+        .set({
+          status: "SETTLED",
+          refundedVnd: a.refundedVnd + refunded,
+          extraPaidVnd: a.extraPaidVnd + extra,
+          settledOn: str(fd.get("settledOn")) ?? todayIso(),
+          statusNote: str(fd.get("note")),
+        })
+        .where(eq(t.advances.id, id));
+  (await audit(u.id, "advance.settle", "Advance", `${a.ref}; ${refunded ? "refund " + vnd(refunded) : extra ? "extra " + vnd(extra) : "balanced"}`, id));
   refresh();
   return { ok: true };
 }
@@ -369,20 +355,19 @@ export async function uploadJobFiles(_p: { ok?: boolean; error?: string } | unde
   const u = await requireUser();
   const jobId = String(fd.get("jobId"));
   const folder = String(fd.get("folder"));
-  const job = portfolio(u).find((j) => j.id === jobId);
+  const job = (await portfolio(u)).find((j) => j.id === jobId);
   if (!job) return { error: "Not found" };
   if (!foldersFor(job.service).some((x) => x[0] === folder)) return { error: "Folder" };
   const files = fd.getAll("files").filter((x): x is File => x instanceof File && x.size > 0);
   if (!files.length) return { error: "No files" };
   for (const file of files) {
     if (file.size > 50 * 1024 * 1024) return { error: `${file.name} > 50 MB` };
-    const stored = storeJobFile(job.code, folder, Buffer.from(await file.arrayBuffer()), file.name);
-    const row = db
-      .insert(t.jobFiles)
-      .values({ jobId, folder, fileName: file.name, storedName: stored, mime: file.type, size: file.size, uploadedById: u.id })
-      .returning({ id: t.jobFiles.id })
-      .get();
-    audit(u.id, "document.upload", "Job", `${job.code} / ${folder} / ${file.name}`, row.id);
+    const stored = await storeJobFile(job.code, folder, Buffer.from(await file.arrayBuffer()), file.name, file.type);
+    const row = (await one(db
+          .insert(t.jobFiles)
+          .values({ jobId, folder, fileName: file.name, storedName: stored, mime: file.type, size: file.size, uploadedById: u.id })
+          .returning({ id: t.jobFiles.id })));
+    (await audit(u.id, "document.upload", "Job", `${job.code} / ${folder} / ${file.name}`, row.id));
   }
   revalidatePath(`/jobs/${jobId}`);
   return { ok: true };
@@ -390,12 +375,12 @@ export async function uploadJobFiles(_p: { ok?: boolean; error?: string } | unde
 
 export async function deleteJobFile(id: string) {
   const u = await requireUser();
-  const f = db.select().from(t.jobFiles).where(eq(t.jobFiles.id, id)).get();
+  const f = (await first(db.select().from(t.jobFiles).where(eq(t.jobFiles.id, id))));
   if (!f || f.deletedAt) return { error: "Not found" };
-  const job = portfolio(u).find((j) => j.id === f.jobId);
+  const job = (await portfolio(u)).find((j) => j.id === f.jobId);
   if (!job || (f.uploadedById !== u.id && !canEditJobDept(u, job.departmentId))) return { error: "Permission denied" };
-  db.update(t.jobFiles).set({ deletedAt: new Date(), deletedById: u.id }).where(eq(t.jobFiles.id, id)).run();
-  audit(u.id, "document.delete", "Job", `${job.code} / ${f.folder} / ${f.fileName}`, id);
+  await db.update(t.jobFiles).set({ deletedAt: new Date(), deletedById: u.id }).where(eq(t.jobFiles.id, id));
+  (await audit(u.id, "document.delete", "Job", `${job.code} / ${f.folder} / ${f.fileName}`, id));
   revalidatePath(`/jobs/${f.jobId}`);
   return { ok: true };
 }

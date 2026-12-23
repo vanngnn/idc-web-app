@@ -29,7 +29,7 @@ import { AddAgencyButton } from "./AddAgency";
 import { RecordStamp } from "./RecordStamp";
 import { JobFinance } from "./JobFinance";
 import { JobDocuments } from "./JobDocuments";
-export function JobHub({
+export async function JobHub({
   u,
   lang,
   j,
@@ -44,14 +44,21 @@ export function JobHub({
 }) {
   const vi = lang === "vi",
     tr = translator(lang),
-    opts = formOptions(u, lang),
-    all = portfolio(u),
+    opts = (await formOptions(u, lang)),
+    all = (await portfolio(u)),
     parent = all.find((x) => x.id === j.masterId),
     family = [j, ...all.filter((x) => x.masterId === j.id)],
     ids = family.map((x) => x.id),
     edit = canEditJobDept(u, j.departmentId);
   const values = detailValues(j.instructions);
-  const tasks = loadVisibleTasks(u)
+  const previews = new Map(
+    await Promise.all(
+      codes
+        .filter((c) => c !== "AGY")
+        .map(async (c) => [c, await nextJobCode(c, yearOfCode(j.code))] as const),
+    ),
+  );
+  const tasks = (await loadVisibleTasks(u))
       .filter((x) => x.jobId && ids.includes(x.jobId))
       .sort(byDue),
     done = tasks.filter((x) => x.status === "DONE").length;
@@ -71,10 +78,9 @@ export function JobHub({
     "documents",
     "activity",
   ];
-  const rows = db
-    .select()
-    .from(t.records)
-    .all()
+  const rows = (await db
+      .select()
+      .from(t.records))
     .filter((r) => r.jobId && ids.includes(r.jobId));
   const historyIds = [
     ...ids,
@@ -83,10 +89,9 @@ export function JobHub({
       .filter((r) => financeAccess(u) || r.kind === "document")
       .map((r) => r.id),
   ];
-  const call = db
-    .select()
-    .from(t.agencyCalls)
-    .all()
+  const call = (await db
+      .select()
+      .from(t.agencyCalls))
     .find((c) => c.ref === j.code);
   if (call) historyIds.push(call.id);
   return (
@@ -273,7 +278,7 @@ export function JobHub({
                               job={null}
                               master={j}
                               service={c}
-                              preview={nextJobCode(c, yearOfCode(j.code))}
+                              preview={previews.get(c) ?? ""}
                               heading={(vi ? "Thêm " : "Add ") + serviceName(c, lang) + " · " + j.code}
                               label={orders.length ? (vi ? "+ Thêm đơn mới" : "+ Add another") : vi ? "+ Thêm" : "+ Add"}
                               className="btn btn-sm"
@@ -378,11 +383,10 @@ export function JobHub({
       )}
       {tab === "activity" && (
         <section className="card stack">
-          {db
-            .select()
-            .from(t.auditLogs)
-            .orderBy(desc(t.auditLogs.createdAt))
-            .all()
+          {(await db
+                              .select()
+                              .from(t.auditLogs)
+                              .orderBy(desc(t.auditLogs.createdAt)))
             .filter((x) => x.entityId && historyIds.includes(x.entityId))
             .map((x) => (
               <div key={x.id} className="text-sm">

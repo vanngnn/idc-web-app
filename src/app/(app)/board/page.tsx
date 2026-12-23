@@ -19,9 +19,9 @@ export default async function BoardPage({
   const user = await requireUser();
   const { t: tr, lang } = await getT();
   const sp = await searchParams;
-  const opts = formOptions(user, lang);
+  const opts = (await formOptions(user, lang));
 
-  const tasks = loadVisibleTasks(user)
+  const tasks = (await loadVisibleTasks(user))
     .filter((x) => !sp.dept || x.departmentId === sp.dept)
     .filter((x) => sp.who !== "me" || x.assigneeId === user.id)
     .filter((x) => sp.hideDone !== "1" || x.status !== "DONE")

@@ -16,11 +16,10 @@ export default async function Configuration() {
       pics = String(fd.get("pics") || "").trim();
     if (year && !/^20\d{2}$/.test(year)) return;
     for (const [key, value] of Object.entries({ year, pics }))
-      db.insert(t.preferences)
-        .values({ key, value })
-        .onConflictDoUpdate({ target: t.preferences.key, set: { value } })
-        .run();
-    audit(admin.id, "configuration.update", "Preferences", year + " " + pics);
+      await db.insert(t.preferences)
+                .values({ key, value })
+                .onConflictDoUpdate({ target: t.preferences.key, set: { value } });
+    (await audit(admin.id, "configuration.update", "Preferences", year + " " + pics));
     revalidatePath("/", "layout");
   }
   return (
@@ -37,10 +36,9 @@ export default async function Configuration() {
             max="2099"
             placeholder={vi ? "Tự động" : "Automatic"}
             defaultValue={
-              db
-                .select()
-                .from(t.preferences)
-                .all()
+              (await db
+                                .select()
+                                .from(t.preferences))
                 .find((p) => p.key === "year")?.value
             }
           />
@@ -52,7 +50,7 @@ export default async function Configuration() {
           <input
             className="input"
             name="pics"
-            defaultValue={agencyPics().join(", ")}
+            defaultValue={(await agencyPics()).join(", ")}
           />
         </label>
         <button className="btn-primary">{tr("c.save")}</button>

@@ -16,17 +16,16 @@ export type ExpenseRow = typeof t.expenses.$inferSelect & {
  * Expenses this user may see: accounting sees all; others see the ones they
  * created or claim, plus — for job pages — those charged to jobs they can see.
  */
-export function listExpenses(u: CurrentUser, opts: { mineOnly?: boolean; jobIds?: string[] } = {}): ExpenseRow[] {
-  const jobs = new Map(portfolio(u).map((j) => [j.id, j]));
-  const users = new Map(db.select({ id: t.users.id, n: t.users.fullName }).from(t.users).all().map((x) => [x.id, x.n]));
-  const allocs = db.select().from(t.expenseAllocations).all();
-  const files = db.select({ e: t.expenseFiles.expenseId }).from(t.expenseFiles).all();
+export async function listExpenses(u: CurrentUser, opts: { mineOnly?: boolean; jobIds?: string[] } = {}): Promise<ExpenseRow[]> {
+  const jobs = new Map((await portfolio(u)).map((j) => [j.id, j]));
+  const users = new Map((await db.select({ id: t.users.id, n: t.users.fullName }).from(t.users)).map((x) => [x.id, x.n]));
+  const allocs = (await db.select().from(t.expenseAllocations));
+  const files = (await db.select({ e: t.expenseFiles.expenseId }).from(t.expenseFiles));
   const all = seesAllFinance(u) && !opts.mineOnly;
-  return db
-    .select()
-    .from(t.expenses)
-    .orderBy(desc(t.expenses.expenseDate), desc(t.expenses.ref))
-    .all()
+  return (await db
+      .select()
+      .from(t.expenses)
+      .orderBy(desc(t.expenses.expenseDate), desc(t.expenses.ref)))
     .map((e) => ({
       ...e,
       employee: e.employeeId ? (users.get(e.employeeId) ?? null) : null,

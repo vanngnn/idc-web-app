@@ -5,9 +5,9 @@
  *
  *   npm run test-accounts
  */
-import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
-import { db, t } from "../src/db";
+import { db, t, first, one } from "../src/db";
+import { createAuthUser, setAuthActive, setAuthPassword } from "../src/lib/authUsers";
 
 const PASSWORD = process.env.TEST_PASSWORD || "Test1234";
 
@@ -21,36 +21,44 @@ const ACCOUNTS: { username: string; fullName: string; dept: string; role?: "ACCO
 ];
 
 async function main() {
-  const hash = await bcrypt.hash(PASSWORD, 10);
   for (const a of ACCOUNTS) {
-    const dept = db.select().from(t.departments).where(eq(t.departments.code, a.dept)).get();
+    const dept = await first(db.select().from(t.departments).where(eq(t.departments.code, a.dept)));
     if (!dept) {
       console.error(`Department ${a.dept} missing — run "npm run setup" first.`);
       process.exit(1);
     }
-    let user = db.select().from(t.users).where(eq(t.users.username, a.username)).get();
+    let user = await first(db.select().from(t.users).where(eq(t.users.username, a.username)));
     if (user) {
-      db.update(t.users)
-        .set({ passwordHash: hash, active: true, mustChangePassword: false, role: a.role ?? "MEMBER" })
-        .where(eq(t.users.id, user.id))
-        .run();
+      let authId = user.authId;
+      if (authId) {
+        await setAuthPassword(authId, PASSWORD);
+        await setAuthActive(authId, true);
+      } else authId = await createAuthUser(a.username, PASSWORD);
+      await db.update(t.users)
+        .set({ authId, passwordHash: null, active: true, mustChangePassword: false, role: a.role ?? "MEMBER" })
+        .where(eq(t.users.id, user.id));
     } else {
-      user = db
+      const authId = await createAuthUser(a.username, PASSWORD);
+      user = await one(db
         .insert(t.users)
-        .values({ username: a.username, fullName: a.fullName, role: a.role ?? "MEMBER", passwordHash: hash, mustChangePassword: false })
-        .returning()
-        .get();
+        .values({ username: a.username, fullName: a.fullName, role: a.role ?? "MEMBER", authId, mustChangePassword: false })
+        .returning());
     }
-    db.delete(t.departmentAccess).where(eq(t.departmentAccess.userId, user.id)).run();
-    db.insert(t.departmentAccess).values({ userId: user.id, departmentId: dept.id, level: "FULL" }).run();
-    for (const code of a.view ?? (a.dept === "AGENCY" ? [] : ["AGENCY"])) {
-      const d = db.select().from(t.departments).where(eq(t.departments.code, code)).get();
-      if (d) db.insert(t.departmentAccess).values({ userId: user.id, departmentId: d.id, level: "VIEW" }).run();
+    const view = a.view ?? (a.dept === "AGENCY" ? [] : ["AGENCY"]);
+    await db.delete(t.departmentAccess).where(eq(t.departmentAccess.userId, user.id));
+    await db.insert(t.departmentAccess).values({ userId: user.id, departmentId: dept.id, level: "FULL" });
+    for (const code of view) {
+      const d = await first(db.select().from(t.departments).where(eq(t.departments.code, code)));
+      if (d) await db.insert(t.departmentAccess).values({ userId: user.id, departmentId: d.id, level: "VIEW" });
     }
-    db.insert(t.auditLogs)
-      .values({ actorId: null, action: "user.create", entityType: "User", entityId: user.id, detail: `${a.username} (${a.role ?? "MEMBER"}) access: ${a.dept}=FULL${(a.view ?? (a.dept === "AGENCY" ? [] : ["AGENCY"])).map((c) => `, ${c}=VIEW`).join("")} (test account)` })
-      .run();
-    console.log(`✓ ${a.username.padEnd(11)} / ${PASSWORD}   → ${a.dept} full${(a.view ?? (a.dept === "AGENCY" ? [] : ["AGENCY"])).map((c) => ", " + c + " view").join("")}`);
+    await db.insert(t.auditLogs).values({
+      actorId: null,
+      action: "user.create",
+      entityType: "User",
+      entityId: user.id,
+      detail: `${a.username} (${a.role ?? "MEMBER"}) access: ${a.dept}=FULL${view.map((c) => `, ${c}=VIEW`).join("")} (test account)`,
+    });
+    console.log(`✓ ${a.username.padEnd(11)} / ${PASSWORD}   → ${a.dept} full${view.map((c) => ", " + c + " view").join("")}`);
   }
 }
 

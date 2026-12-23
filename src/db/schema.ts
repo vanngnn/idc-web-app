@@ -1,22 +1,25 @@
 import {
-  sqliteTable,
+  pgTable,
   text,
   integer,
-  real,
+  bigint,
+  doublePrecision,
+  boolean,
+  timestamp,
   primaryKey,
   uniqueIndex,
   index,
-} from "drizzle-orm/sqlite-core";
+} from "drizzle-orm/pg-core";
 import { relations, sql } from "drizzle-orm";
 
 const id = () =>
   text("id")
     .primaryKey()
     .$defaultFn(() => crypto.randomUUID());
-const createdAt = () =>
-  integer("created_at", { mode: "timestamp" })
-    .notNull()
-    .default(sql`(unixepoch())`);
+const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
+const createdAt = () => ts("created_at").notNull().defaultNow();
+/** VND amounts can exceed 2^31, so they are stored as bigint (read back as JS numbers). */
+const money = (name: string) => bigint(name, { mode: "number" });
 
 export type Role = "ADMIN" | "MANAGER" | "ACCOUNTANT" | "MEMBER";
 export type AccessLevel = "NONE" | "VIEW" | "FULL";
@@ -25,22 +28,25 @@ export type TaskStatus = "TODO" | "IN_PROGRESS" | "REVIEW" | "DONE";
 export type Currency = "USD" | "VND";
 export type LoadType = "LOAD" | "DISCHARGE";
 
-export const users = sqliteTable("users", {
+export const users = pgTable("users", {
   id: id(),
   username: text("username").notNull().unique(),
   fullName: text("full_name").notNull(),
   email: text("email"), // not unique: one email can be used by several accounts
-  passwordHash: text("password_hash").notNull(),
+  /** Supabase Auth user id (auth.users.id). Passwords live in Supabase Auth, not here. */
+  authId: text("auth_id").unique(),
+  /** legacy bcrypt hash, kept only so old rows can be copied into Supabase Auth */
+  passwordHash: text("password_hash"),
   role: text("role").$type<Role>().notNull().default("MEMBER"),
-  active: integer("active", { mode: "boolean" }).notNull().default(true),
-  mustChangePassword: integer("must_change_password", { mode: "boolean" })
+  active: boolean("active").notNull().default(true),
+  mustChangePassword: boolean("must_change_password")
     .notNull()
     .default(false),
-  lastLoginAt: integer("last_login_at", { mode: "timestamp" }),
+  lastLoginAt: ts("last_login_at"),
   createdAt: createdAt(),
 });
 
-export const departments = sqliteTable("departments", {
+export const departments = pgTable("departments", {
   id: id(),
   code: text("code").notNull().unique(), // AGENCY, CREW, DUNNAGE, SPARE, ACCOUNTING, ADMIN
   nameVi: text("name_vi").notNull(),
@@ -48,7 +54,7 @@ export const departments = sqliteTable("departments", {
   sortOrder: integer("sort_order").notNull().default(0),
 });
 
-export const departmentAccess = sqliteTable(
+export const departmentAccess = pgTable(
   "department_access",
   {
     userId: text("user_id")
@@ -62,7 +68,7 @@ export const departmentAccess = sqliteTable(
   (t) => [primaryKey({ columns: [t.userId, t.departmentId] })],
 );
 
-export const customers = sqliteTable("customers", {
+export const customers = pgTable("customers", {
   contact: text("contact"),
   address: text("address"),
   id: id(),
@@ -71,14 +77,14 @@ export const customers = sqliteTable("customers", {
   shortName: text("short_name").notNull(),
   note: text("note"),
   folderName: text("folder_name"),
-  hidden: integer("hidden", { mode: "boolean" }).notNull().default(false),
+  hidden: boolean("hidden").notNull().default(false),
   createdAt: createdAt(),
   /** set automatically by a database trigger on every change */
-  updatedAt: integer("updated_at", { mode: "timestamp" }),
+  updatedAt: ts("updated_at"),
   createdById: text("created_by_id").references(() => users.id, { onDelete: "set null" }),
 });
 
-export const customerTrips = sqliteTable(
+export const customerTrips = pgTable(
   "customer_trips",
   {
     id: id(),
@@ -95,7 +101,7 @@ export const customerTrips = sqliteTable(
   (t) => [uniqueIndex("customer_trip_unique").on(t.customerId, t.year, t.ref)],
 );
 
-export const agencyCalls = sqliteTable(
+export const agencyCalls = pgTable(
   "agency_calls",
   {
     id: id(),
@@ -114,19 +120,19 @@ export const agencyCalls = sqliteTable(
     folderName: text("folder_name"),
     currency: text("currency").$type<Currency>().notNull().default("USD"),
     advanceDate: text("advance_date"),
-    advanceAmount: real("advance_amount"),
-    tripAccount: real("trip_account"),
+    advanceAmount: doublePrecision("advance_amount"),
+    tripAccount: doublePrecision("trip_account"),
     payment1Date: text("payment1_date"),
-    payment1Amount: real("payment1_amount"),
+    payment1Amount: doublePrecision("payment1_amount"),
     payment2Date: text("payment2_date"),
-    payment2Amount: real("payment2_amount"),
+    payment2Amount: doublePrecision("payment2_amount"),
     tripAccountPdf: text("trip_account_pdf"),
     createdAt: createdAt(),
   },
   (t) => [index("agency_year_idx").on(t.year)],
 );
 
-export const jobs = sqliteTable("jobs", {
+export const jobs = pgTable("jobs", {
   masterId: text("master_id"),
   service: text("service"),
   instructions: text("instructions"),
@@ -147,13 +153,13 @@ export const jobs = sqliteTable("jobs", {
   note: text("note"),
   createdAt: createdAt(),
   /** set automatically by a database trigger on every change */
-  updatedAt: integer("updated_at", { mode: "timestamp" }),
+  updatedAt: ts("updated_at"),
   createdById: text("created_by_id").references(() => users.id, { onDelete: "set null" }),
   /** set automatically when status becomes DONE, cleared if reopened */
-  completedAt: integer("completed_at", { mode: "timestamp" }),
+  completedAt: ts("completed_at"),
 });
 
-export const tasks = sqliteTable("tasks", {
+export const tasks = pgTable("tasks", {
   id: id(),
   jobId: text("job_id").references(() => jobs.id, { onDelete: "cascade" }),
   departmentId: text("department_id").references(() => departments.id),
@@ -167,7 +173,7 @@ export const tasks = sqliteTable("tasks", {
 });
 
 /** Per-task view grants ("Quyền xem riêng từng task sẽ được cấp ngay trong task"). */
-export const taskViewers = sqliteTable(
+export const taskViewers = pgTable(
   "task_viewers",
   {
     taskId: text("task_id")
@@ -180,11 +186,9 @@ export const taskViewers = sqliteTable(
   (t) => [primaryKey({ columns: [t.taskId, t.userId] })],
 );
 
-export const auditLogs = sqliteTable("audit_logs", {
+export const auditLogs = pgTable("audit_logs", {
   id: id(),
-  createdAt: integer("created_at", { mode: "timestamp_ms" })
-    .notNull()
-    .$defaultFn(() => new Date()),
+  createdAt: ts("created_at").notNull().defaultNow(),
   actorId: text("actor_id").references(() => users.id, {
     onDelete: "set null",
   }), // null = "Hệ thống"
@@ -208,7 +212,7 @@ export const accessRelations = relations(departmentAccess, ({ one }) => ({
   }),
 }));
 
-export const records = sqliteTable("records", {
+export const records = pgTable("records", {
   id: id(),
   kind: text("kind").notNull(),
   title: text("title").notNull(),
@@ -216,14 +220,14 @@ export const records = sqliteTable("records", {
   customerId: text("customer_id").references(() => customers.id),
   sourceId: text("source_id"),
   service: text("service"),
-  amount: integer("amount"),
+  amount: money("amount"),
   date: text("date"),
   state: text("state").notNull(),
   note: text("note"),
   actorId: text("actor_id").references(() => users.id),
   createdAt: createdAt(),
 });
-export const staff = sqliteTable("staff", {
+export const staff = pgTable("staff", {
   id: text("id")
     .primaryKey()
     .references(() => users.id),
@@ -233,7 +237,7 @@ export const staff = sqliteTable("staff", {
   away: text("away"),
 });
 
-export const preferences = sqliteTable("preferences", {
+export const preferences = pgTable("preferences", {
   key: text("key").primaryKey(),
   value: text("value").notNull(),
 });
@@ -245,7 +249,7 @@ export type ExpenseStatus = "DRAFT" | "SUBMITTED" | "RETURNED" | "APPROVED" | "R
 export type AdvanceStatus = "SUBMITTED" | "APPROVED" | "ISSUED" | "SETTLED" | "REJECTED" | "CANCELLED";
 
 /** One real-world receipt / bill = one expense, however many jobs it is split across. */
-export const expenses = sqliteTable(
+export const expenses = pgTable(
   "expenses",
   {
     id: id(),
@@ -253,34 +257,34 @@ export const expenses = sqliteTable(
     title: text("title").notNull(),
     category: text("category").notNull(),
     expenseDate: text("expense_date").notNull(), // YYYY-MM-DD
-    amount: real("amount").notNull(), // in `currency`
+    amount: doublePrecision("amount").notNull(), // in `currency`
     currency: text("currency").notNull().default("VND"),
-    exchangeRate: real("exchange_rate").notNull().default(1), // to VND
-    amountVnd: integer("amount_vnd").notNull(),
+    exchangeRate: doublePrecision("exchange_rate").notNull().default(1), // to VND
+    amountVnd: money("amount_vnd").notNull(),
     merchant: text("merchant"),
     invoiceNo: text("invoice_no"),
     paidBy: text("paid_by").$type<PaidBy>().notNull(),
     employeeId: text("employee_id").references(() => users.id), // who paid / claims it
     advanceId: text("advance_id"),
-    overhead: integer("overhead", { mode: "boolean" }).notNull().default(false), // company cost, no AGY
-    billable: integer("billable", { mode: "boolean" }).notNull().default(false), // recharge to client
+    overhead: boolean("overhead").notNull().default(false), // company cost, no AGY
+    billable: boolean("billable").notNull().default(false), // recharge to client
     status: text("status").$type<ExpenseStatus>().notNull().default("DRAFT"),
     statusNote: text("status_note"), // reason for return / rejection
-    submittedAt: integer("submitted_at", { mode: "timestamp" }),
+    submittedAt: ts("submitted_at"),
     approvedById: text("approved_by_id").references(() => users.id),
-    approvedAt: integer("approved_at", { mode: "timestamp" }),
+    approvedAt: ts("approved_at"),
     reimbursementId: text("reimbursement_id"),
-    supplierPaidAt: integer("supplier_paid_at", { mode: "timestamp" }),
+    supplierPaidAt: ts("supplier_paid_at"),
     note: text("note"),
     createdById: text("created_by_id").references(() => users.id),
     createdAt: createdAt(),
-    updatedAt: integer("updated_at", { mode: "timestamp" }),
+    updatedAt: ts("updated_at"),
   },
   (t) => [index("expense_employee_idx").on(t.employeeId), index("expense_status_idx").on(t.status)],
 );
 
 /** Equal-split share of an expense charged to a master AGY and optionally one of its services. */
-export const expenseAllocations = sqliteTable(
+export const expenseAllocations = pgTable(
   "expense_allocations",
   {
     id: id(),
@@ -288,13 +292,13 @@ export const expenseAllocations = sqliteTable(
     masterId: text("master_id").notNull().references(() => jobs.id),
     /** the service record (AGY master itself for Agency, or a CC/DN/SPP job); null = general AGY cost */
     serviceJobId: text("service_job_id").references(() => jobs.id),
-    amountVnd: integer("amount_vnd").notNull(),
+    amountVnd: money("amount_vnd").notNull(),
   },
   (t) => [index("alloc_expense_idx").on(t.expenseId), index("alloc_master_idx").on(t.masterId)],
 );
 
 /** Receipt files. The bytes are stored once per SHA-256, however often they are attached. */
-export const expenseFiles = sqliteTable(
+export const expenseFiles = pgTable(
   "expense_files",
   {
     id: id(),
@@ -310,12 +314,12 @@ export const expenseFiles = sqliteTable(
 );
 
 /** One payment to one employee, settling one or more approved employee-paid expenses. */
-export const reimbursements = sqliteTable("reimbursements", {
+export const reimbursements = pgTable("reimbursements", {
   id: id(),
   ref: text("ref").notNull().unique(), // RMB27-001
   batch: text("batch"), // several employees paid together share a batch
   employeeId: text("employee_id").notNull().references(() => users.id),
-  amountVnd: integer("amount_vnd").notNull(),
+  amountVnd: money("amount_vnd").notNull(),
   paidOn: text("paid_on").notNull(), // YYYY-MM-DD
   method: text("method").notNull(), // BANK | CASH
   reference: text("reference"),
@@ -325,13 +329,13 @@ export const reimbursements = sqliteTable("reimbursements", {
 });
 
 /** Cash given to an employee before a job; settled against the expenses paid from it. */
-export const advances = sqliteTable("advances", {
+export const advances = pgTable("advances", {
   id: id(),
   ref: text("ref").notNull().unique(), // ADV27-001
   employeeId: text("employee_id").notNull().references(() => users.id),
   masterId: text("master_id").references(() => jobs.id),
   purpose: text("purpose").notNull(),
-  amountVnd: integer("amount_vnd").notNull(),
+  amountVnd: money("amount_vnd").notNull(),
   deadline: text("deadline"),
   status: text("status").$type<AdvanceStatus>().notNull().default("SUBMITTED"),
   statusNote: text("status_note"),
@@ -339,18 +343,18 @@ export const advances = sqliteTable("advances", {
   issuedOn: text("issued_on"),
   issueMethod: text("issue_method"),
   issueReference: text("issue_reference"),
-  refundedVnd: integer("refunded_vnd").notNull().default(0), // employee returned
-  extraPaidVnd: integer("extra_paid_vnd").notNull().default(0), // company paid the shortfall
+  refundedVnd: money("refunded_vnd").notNull().default(0), // employee returned
+  extraPaidVnd: money("extra_paid_vnd").notNull().default(0), // company paid the shortfall
   settledOn: text("settled_on"),
   createdById: text("created_by_id").references(() => users.id),
   createdAt: createdAt(),
-  updatedAt: integer("updated_at", { mode: "timestamp" }),
+  updatedAt: ts("updated_at"),
 });
 
 // ───────────────────────── Job documents ─────────────────────────
 
 /** Files in a job's document folders (Tài liệu). Soft-deleted so nothing is lost by accident. */
-export const jobFiles = sqliteTable(
+export const jobFiles = pgTable(
   "job_files",
   {
     id: id(),
@@ -362,7 +366,7 @@ export const jobFiles = sqliteTable(
     size: integer("size").notNull(),
     uploadedById: text("uploaded_by_id").references(() => users.id),
     createdAt: createdAt(),
-    deletedAt: integer("deleted_at", { mode: "timestamp" }),
+    deletedAt: ts("deleted_at"),
     deletedById: text("deleted_by_id").references(() => users.id),
   },
   (t) => [index("job_file_job_idx").on(t.jobId)],

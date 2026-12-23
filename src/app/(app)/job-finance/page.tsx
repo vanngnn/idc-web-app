@@ -16,12 +16,13 @@ export default async function JobFinanceRegister({ searchParams }: { searchParam
   if (!seesAllFinance(u)) redirect("/my-expenses");
   const vi = (await getLang()) === "vi";
   const q = ((await searchParams).q ?? "").trim().toLowerCase();
-  const all = portfolio(u);
-  const customers = new Map(db.select().from(t.customers).all().map((c) => [c.id, c.shortName]));
-  const rows = all
+  const all = (await portfolio(u));
+  const customers = new Map((await db.select().from(t.customers)).map((c) => [c.id, c.shortName]));
+  const masters = all
     .filter((j) => j.service === "AGY" && !j.masterId)
     .filter((j) => !q || `${j.code} ${j.vesselName} ${customers.get(j.customerId)}`.toLowerCase().includes(q))
-    .map((j) => ({ j, f: jobFinance(j, all) }));
+    ;
+  const rows = await Promise.all(masters.map(async (j) => ({ j, f: await jobFinance(j, all) })));
   const sum = (k: "revenue" | "expenses" | "profit" | "reimbursable" | "advances" | "pending") =>
     rows.reduce((s, r) => s + r.f.total[k], 0);
   const m = (n: number) => (n ? vnd(n) : "—");

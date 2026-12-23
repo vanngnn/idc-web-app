@@ -26,22 +26,21 @@ export default async function CustomersPage({
   if (!canViewOtherServices(user))
     return <p className="error">{tr("c.noPermission")}</p>;
   const sp = await searchParams;
-  const year = parseYear(sp.year);
+  const year = (await parseYear(sp.year));
   const q = (sp.q ?? "").trim().toLowerCase();
   const showHidden = sp.hidden === "1";
   const canEdit = canEditOtherServices(user);
 
   const vi = lang === "vi";
   const sort = parseSort(sp.sort);
-  const filtered = db
-    .select()
-    .from(t.customers)
-    .orderBy(
-      sql`${t.customers.code} is null`,
-      asc(t.customers.code),
-      asc(t.customers.name),
-    )
-    .all()
+  const filtered = (await db
+      .select()
+      .from(t.customers)
+      .orderBy(
+        sql`${t.customers.code} is null`,
+        asc(t.customers.code),
+        asc(t.customers.name),
+      ))
     .filter((c) => c.id !== "pending-client")
     .filter((c) => showHidden || !c.hidden)
     .filter(

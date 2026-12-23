@@ -102,12 +102,12 @@ export function AdvanceActions({
       <div className="flex flex-wrap gap-2">
         {accountant && status === "SUBMITTED" && (
           <>
-            <button className="btn-primary" disabled={busy} onClick={() => run(() => decideAdvance(id, "approve"))}>{l("Duyệt", "Approve")}</button>
+            <button className="btn-primary" disabled={busy} onClick={() => run(async () => (await decideAdvance(id, "approve")))}>{l("Duyệt", "Approve")}</button>
             <button className="btn-danger" disabled={busy} onClick={() => setReason("")}>{l("Từ chối", "Reject")}</button>
           </>
         )}
         {(owner || accountant) && (status === "SUBMITTED" || status === "APPROVED") && (
-          <button className="btn" disabled={busy} onClick={() => confirm(l("Hủy đề nghị tạm ứng?", "Cancel this advance?")) && run(() => decideAdvance(id, "cancel"))}>
+          <button className="btn" disabled={busy} onClick={() => confirm(l("Hủy đề nghị tạm ứng?", "Cancel this advance?")) && run(async () => (await decideAdvance(id, "cancel")))}>
             {l("Hủy đề nghị", "Cancel request")}
           </button>
         )}
@@ -115,7 +115,7 @@ export function AdvanceActions({
       {reason !== null && (
         <div className="flex gap-2">
           <input autoFocus value={reason} onChange={(e) => setReason(e.target.value)} className="input max-w-md" placeholder={l("Lý do từ chối", "Reason")} />
-          <button className="btn-danger" disabled={!reason.trim() || busy} onClick={() => run(() => decideAdvance(id, "reject", reason))}>{l("Từ chối", "Reject")}</button>
+          <button className="btn-danger" disabled={!reason.trim() || busy} onClick={() => run(async () => (await decideAdvance(id, "reject", reason)))}>{l("Từ chối", "Reject")}</button>
         </div>
       )}
       {accountant && status === "APPROVED" && (

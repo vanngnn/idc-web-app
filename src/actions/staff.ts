@@ -24,11 +24,10 @@ export async function saveStaff(fd: FormData) {
     responsibility: str(fd.get("responsibility")),
     away: str(fd.get("away")),
   };
-  db.insert(t.staff)
-    .values({ id, ...values })
-    .onConflictDoUpdate({ target: t.staff.id, set: values })
-    .run();
-  audit(u.id, "staff.update", "User", values.responsibility, id);
+  await db.insert(t.staff)
+        .values({ id, ...values })
+        .onConflictDoUpdate({ target: t.staff.id, set: values });
+  (await audit(u.id, "staff.update", "User", values.responsibility, id));
   revalidatePath("/employees");
   revalidatePath("/workload");
 }

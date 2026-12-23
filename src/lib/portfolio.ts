@@ -7,15 +7,14 @@ export const financeAccess = (u: CurrentUser) =>
   canByCode(u, "ACCOUNTING", "VIEW");
 export const approver = (u: CurrentUser) =>
   ["ADMIN", "MANAGER"].includes(u.role);
-export function portfolio(u: CurrentUser) {
-  return db
-    .select()
-    .from(t.jobs)
-    .orderBy(desc(t.jobs.createdAt), desc(t.jobs.code))
-    .all()
+export async function portfolio(u: CurrentUser) {
+  return (await db
+      .select()
+      .from(t.jobs)
+      .orderBy(desc(t.jobs.createdAt), desc(t.jobs.code)))
     .filter((j) => canViewDept(u, j.departmentId));
 }
-export type Job = ReturnType<typeof portfolio>[number];
+export type Job = Awaited<ReturnType<typeof portfolio>>[number];
 export type Entry = typeof t.records.$inferSelect;
 export function totals(rows: Entry[]) {
   const sum = (kind: string, state: string) =>

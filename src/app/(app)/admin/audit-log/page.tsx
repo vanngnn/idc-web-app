@@ -9,21 +9,20 @@ export const metadata = { title: "Activity log" };
 export default async function AuditLogPage() {
   await requireAdmin();
   const { t: tr } = await getT();
-  const rows = db
-    .select({
-      id: t.auditLogs.id,
-      createdAt: t.auditLogs.createdAt,
-      action: t.auditLogs.action,
-      entityType: t.auditLogs.entityType,
-      detail: t.auditLogs.detail,
-      fullName: t.users.fullName,
-      username: t.users.username,
-    })
-    .from(t.auditLogs)
-    .leftJoin(t.users, eq(t.auditLogs.actorId, t.users.id))
-    .orderBy(desc(t.auditLogs.createdAt))
-    .limit(200)
-    .all();
+  const rows = (await db
+      .select({
+        id: t.auditLogs.id,
+        createdAt: t.auditLogs.createdAt,
+        action: t.auditLogs.action,
+        entityType: t.auditLogs.entityType,
+        detail: t.auditLogs.detail,
+        fullName: t.users.fullName,
+        username: t.users.username,
+      })
+      .from(t.auditLogs)
+      .leftJoin(t.users, eq(t.auditLogs.actorId, t.users.id))
+      .orderBy(desc(t.auditLogs.createdAt))
+      .limit(200));
 
   return (
     <div className="space-y-4">

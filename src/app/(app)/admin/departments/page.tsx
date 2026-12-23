@@ -11,11 +11,10 @@ export default async function DepartmentsPage() {
   await requireAdmin();
   const { t: tr } = await getT();
   const counts = new Map(
-    db
-      .select({ d: t.departmentAccess.departmentId, n: sql<number>`count(*)` })
-      .from(t.departmentAccess)
-      .groupBy(t.departmentAccess.departmentId)
-      .all()
+    (await db
+            .select({ d: t.departmentAccess.departmentId, n: sql<number>`count(*)::int` })
+            .from(t.departmentAccess)
+            .groupBy(t.departmentAccess.departmentId))
       .map((r) => [r.d, r.n]),
   );
   return (
@@ -25,7 +24,7 @@ export default async function DepartmentsPage() {
         <p className="muted">{tr("dep.subtitle")}</p>
       </div>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {getDepartments().map((d) => (
+        {(await getDepartments()).map((d) => (
           <form key={d.id} action={renameDepartment} className="card space-y-3">
             <input type="hidden" name="id" value={d.id} />
             <div className="flex items-center justify-between">

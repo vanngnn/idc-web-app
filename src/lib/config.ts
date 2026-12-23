@@ -1,13 +1,13 @@
 import "server-only";
-import { db, t } from "@/db";
+import { db, t, first } from "@/db";
 import { eq } from "drizzle-orm";
-function preference(key: string) {
-  return db.select().from(t.preferences).where(eq(t.preferences.key, key)).get()
+async function preference(key: string) {
+  return (await first(db.select().from(t.preferences).where(eq(t.preferences.key, key))))
     ?.value;
 }
-export function agencyPics() {
+export async function agencyPics() {
   return (
-    preference("pics") ||
+    (await preference("pics")) ||
     process.env.AGY_PICS ||
     "Dũng,Trung,Khôi,Bách,Trọng"
   )
@@ -15,13 +15,13 @@ export function agencyPics() {
     .map((s) => s.trim())
     .filter(Boolean);
 }
-export function defaultYear() {
-  const y = Number(preference("year") || process.env.DEFAULT_YEAR);
+export async function defaultYear() {
+  const y = Number((await preference("year")) || process.env.DEFAULT_YEAR);
   return Number.isInteger(y) && y > 2000 && y < 2100
     ? y
     : new Date().getFullYear();
 }
-export function parseYear(v: string | string[] | undefined) {
+export async function parseYear(v: string | string[] | undefined) {
   const n = Number(Array.isArray(v) ? v[0] : v);
-  return Number.isInteger(n) && n > 2000 && n < 2100 ? n : defaultYear();
+  return Number.isInteger(n) && n > 2000 && n < 2100 ? n : (await defaultYear());
 }

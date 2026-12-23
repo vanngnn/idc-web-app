@@ -30,7 +30,7 @@ export default async function AllExpenses({ searchParams }: { searchParams: SP }
   const sp = await searchParams;
   const q = (sp.q ?? "").trim().toLowerCase();
 
-  const rows = listExpenses(u)
+  const rows = (await listExpenses(u))
     .filter((e) => e.status !== "DRAFT" || e.createdById === u.id)
     .filter((e) => !sp.by || e.paidBy === sp.by)
     .filter((e) => !sp.status || e.status === sp.status)
@@ -46,7 +46,9 @@ export default async function AllExpenses({ searchParams }: { searchParams: SP }
           .toLowerCase()
           .includes(q),
     );
-  const flags = new Map(rows.filter((e) => e.status === "SUBMITTED").map((e) => [e.id, duplicatesOf(e.id).length]));
+  const flags = new Map(
+    await Promise.all(rows.filter((e) => e.status === "SUBMITTED").map(async (e) => [e.id, (await duplicatesOf(e.id)).length] as const)),
+  );
   const total = rows.filter((e) => e.status === "APPROVED").reduce((s, e) => s + e.amountVnd, 0);
   const href = (by: string) => {
     const p = new URLSearchParams(Object.entries(sp).filter(([k, v]) => v && k !== "by") as [string, string][]);
@@ -63,7 +65,7 @@ export default async function AllExpenses({ searchParams }: { searchParams: SP }
             {vi ? "Đã duyệt trong danh sách:" : "Approved in this list:"} <b>{vnd(total)}</b>
           </p>
         </div>
-        <ExpenseButton lang={lang} data={expenseFormData(u, lang)} />
+        <ExpenseButton lang={lang} data={(await expenseFormData(u, lang))} />
       </div>
       <div className="flex flex-wrap gap-2">
         {SOURCES.map(([k, a, b]) => (

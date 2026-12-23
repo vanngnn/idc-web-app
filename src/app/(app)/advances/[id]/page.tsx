@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
-import { db, t } from "@/db";
+import { db, t, first } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { getLang } from "@/lib/i18n-server";
 import { portfolio } from "@/lib/portfolio";
@@ -20,14 +20,14 @@ export default async function AdvancePage({ params }: { params: Promise<{ id: st
   const lang = await getLang();
   const vi = lang === "vi";
   const l = (a: string, b: string) => (vi ? a : b);
-  const a = db.select().from(t.advances).where(eq(t.advances.id, (await params).id)).get();
+  const a = (await first(db.select().from(t.advances).where(eq(t.advances.id, (await params).id))));
   if (!a) notFound();
   const owner = a.employeeId === u.id || a.createdById === u.id;
   if (!seesAllFinance(u) && !owner) notFound();
-  const b = advanceBalance(a);
-  const users = new Map(db.select({ id: t.users.id, n: t.users.fullName }).from(t.users).all().map((x) => [x.id, x.n]));
-  const master = a.masterId ? portfolio(u).find((j) => j.id === a.masterId) : null;
-  const expenses = listExpenses(u, seesAllFinance(u) ? {} : { mineOnly: true }).filter((e) => e.advanceId === a.id);
+  const b = (await advanceBalance(a));
+  const users = new Map((await db.select({ id: t.users.id, n: t.users.fullName }).from(t.users)).map((x) => [x.id, x.n]));
+  const master = a.masterId ? (await portfolio(u)).find((j) => j.id === a.masterId) : null;
+  const expenses = (await listExpenses(u, seesAllFinance(u) ? {} : { mineOnly: true })).filter((e) => e.advanceId === a.id);
   const s = ADVANCE_STATUS[a.status];
 
   const calc: [string, number, string?][] = [
@@ -86,7 +86,7 @@ export default async function AdvancePage({ params }: { params: Promise<{ id: st
         <div className="flex items-center justify-between px-5 pt-4">
           <h2 className="section-title">{l("Chi phí trừ vào tạm ứng", "Expenses paid from this advance")}</h2>
           {a.status === "ISSUED" && owner && (
-            <ExpenseButton lang={lang} data={expenseFormData(u, lang)} defaultTargets={a.masterId ? [a.masterId] : []} className="btn btn-sm" />
+            <ExpenseButton lang={lang} data={(await expenseFormData(u, lang))} defaultTargets={a.masterId ? [a.masterId] : []} className="btn btn-sm" />
           )}
         </div>
         <ExpenseTable rows={expenses} vi={vi} empty={l("Chưa có chi phí nào — chọn nguồn “Sử dụng tiền tạm ứng” khi thêm chi phí.", "None yet — choose “Paid from cash advance” when adding an expense.")} />

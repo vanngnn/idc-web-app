@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { desc, eq } from "drizzle-orm";
 import { AlertTriangle, Paperclip } from "lucide-react";
-import { db, t } from "@/db";
+import { db, t, first } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { getLang } from "@/lib/i18n-server";
 import { portfolio } from "@/lib/portfolio";
@@ -21,26 +21,26 @@ export default async function ExpensePage({ params }: { params: Promise<{ id: st
   const vi = lang === "vi";
   const l = (a: string, b: string) => (vi ? a : b);
   const { id } = await params;
-  const e = db.select().from(t.expenses).where(eq(t.expenses.id, id)).get();
+  const e = (await first(db.select().from(t.expenses).where(eq(t.expenses.id, id))));
   if (!e) notFound();
 
-  const jobs = portfolio(u);
+  const jobs = (await portfolio(u));
   const byId = new Map(jobs.map((j) => [j.id, j]));
-  const allocs = db.select().from(t.expenseAllocations).where(eq(t.expenseAllocations.expenseId, id)).all();
+  const allocs = (await db.select().from(t.expenseAllocations).where(eq(t.expenseAllocations.expenseId, id)));
   const mine = e.createdById === u.id || e.employeeId === u.id;
   const accountant = canApproveFinance(u);
   if (!seesAllFinance(u) && !mine && !allocs.some((a) => byId.has(a.masterId))) notFound();
   if (e.status === "DRAFT" && !mine) notFound();
 
-  const files = db.select().from(t.expenseFiles).where(eq(t.expenseFiles.expenseId, id)).all();
-  const users = new Map(db.select({ id: t.users.id, n: t.users.fullName }).from(t.users).all().map((x) => [x.id, x.n]));
-  const dups = duplicatesOf(id);
-  const advance = e.advanceId ? db.select().from(t.advances).where(eq(t.advances.id, e.advanceId)).get() : null;
-  const reimb = e.reimbursementId ? db.select().from(t.reimbursements).where(eq(t.reimbursements.id, e.reimbursementId)).get() : null;
-  const history = db.select().from(t.auditLogs).where(eq(t.auditLogs.entityId, id)).orderBy(desc(t.auditLogs.createdAt)).all();
+  const files = (await db.select().from(t.expenseFiles).where(eq(t.expenseFiles.expenseId, id)));
+  const users = new Map((await db.select({ id: t.users.id, n: t.users.fullName }).from(t.users)).map((x) => [x.id, x.n]));
+  const dups = (await duplicatesOf(id));
+  const advance = e.advanceId ? (await first(db.select().from(t.advances).where(eq(t.advances.id, e.advanceId)))) : null;
+  const reimb = e.reimbursementId ? (await first(db.select().from(t.reimbursements).where(eq(t.reimbursements.id, e.reimbursementId)))) : null;
+  const history = (await db.select().from(t.auditLogs).where(eq(t.auditLogs.entityId, id)).orderBy(desc(t.auditLogs.createdAt)));
   const [pay, payCls] = paymentState(e, vi);
 
-  const edit = expenseForEdit(id)!;
+  const edit = (await expenseForEdit(id))!;
   const canEdit = ((mine && (e.status === "DRAFT" || e.status === "RETURNED")) || (accountant && e.status !== "REJECTED" && !e.reimbursementId));
 
   const info: [string, React.ReactNode][] = [
@@ -74,7 +74,7 @@ export default async function ExpensePage({ params }: { params: Promise<{ id: st
         </div>
         <ExpenseActions
           lang={lang}
-          data={expenseFormData(u, lang)}
+          data={(await expenseFormData(u, lang))}
           expense={edit}
           canEdit={canEdit}
           canDecide={accountant && e.status === "SUBMITTED"}

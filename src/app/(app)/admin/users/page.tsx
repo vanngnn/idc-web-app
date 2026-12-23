@@ -11,13 +11,13 @@ export const metadata = { title: "Users" };
 export default async function UsersPage() {
   const me = await requireAdmin();
   const { t: tr, lang } = await getT();
-  const depts = getDepartments().map((d) => ({
+  const depts = (await getDepartments()).map((d) => ({
     id: d.id,
     code: d.code,
     name: deptName(d, lang),
   }));
-  const users = db.select().from(t.users).orderBy(asc(t.users.fullName)).all();
-  const access = db.select().from(t.departmentAccess).all();
+  const users = (await db.select().from(t.users).orderBy(asc(t.users.fullName)));
+  const access = (await db.select().from(t.departmentAccess));
 
   const accessFor = (userId: string) =>
     Object.fromEntries(

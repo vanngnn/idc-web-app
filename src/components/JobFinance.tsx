@@ -20,7 +20,7 @@ import { Ledger } from "./Ledger";
  * Tài chính tab of an AGY job or one of its services. The master shows every linked service
  * (or one, via the selector); a CC / DN / SPP page shows its own share only.
  */
-export function JobFinance({
+export async function JobFinance({
   j,
   all,
   u,
@@ -37,7 +37,7 @@ export function JobFinance({
   const l = (a: string, b: string) => (vi ? a : b);
   const master = j.masterId ? all.find((x) => x.id === j.masterId) : j;
   if (!master) return null;
-  const fin = jobFinance(master, all);
+  const fin = (await jobFinance(master, all));
   const finance = seesAllFinance(u);
 
   // which part we are looking at
@@ -70,7 +70,7 @@ export function JobFinance({
   };
 
   // expenses charged to this scope ("general" = only the master's general line)
-  const expRows = listExpenses(u, finance ? { jobIds: ids } : { mineOnly: true })
+  const expRows = (await listExpenses(u, finance ? { jobIds: ids } : { mineOnly: true }))
     .filter((e) =>
       e.lines.some((x) =>
         scope === "all"
@@ -103,7 +103,7 @@ export function JobFinance({
         ) : (
           <span className="muted">{j.masterId ? `${serviceName(j.service, lang)} · ${j.code} — ${l("phần chi phí của dịch vụ này", "this service's share")}` : ""}</span>
         )}
-        <ExpenseButton lang={lang} data={expenseFormData(u, lang)} defaultTargets={[j.masterId ? `${master.id}:${j.id}` : scope !== "all" && scope !== "general" ? `${master.id}:${scope}` : master.id]} />
+        <ExpenseButton lang={lang} data={(await expenseFormData(u, lang))} defaultTargets={[j.masterId ? `${master.id}:${j.id}` : scope !== "all" && scope !== "general" ? `${master.id}:${scope}` : master.id]} />
       </div>
 
       <nav className="flex flex-wrap gap-1 border-b border-slate-200 dark:border-slate-700">
@@ -171,9 +171,9 @@ export function JobFinance({
 
       {ft === "receipts" && (
         <div className="card space-y-1 text-sm">
-          {(() => {
+          {await (async () => {
             const files = expRows.length
-              ? db.select().from(t.expenseFiles).where(inArray(t.expenseFiles.expenseId, expRows.map((e) => e.id))).all()
+              ? (await db.select().from(t.expenseFiles).where(inArray(t.expenseFiles.expenseId, expRows.map((e) => e.id))))
               : [];
             if (!files.length) return <p className="muted py-6 text-center">{l("Chưa có biên lai nào", "No receipts yet")}</p>;
             return files.map((f) => {
@@ -205,12 +205,13 @@ export function JobFinance({
 
       {ft === "advances" && (
         <div className="card space-y-2 text-sm">
-          {(() => {
-            const rows = db.select().from(t.advances).where(eq(t.advances.masterId, master.id)).all();
-            const users = new Map(db.select({ id: t.users.id, n: t.users.fullName }).from(t.users).all().map((x) => [x.id, x.n]));
+          {await (async () => {
+            const rows = (await db.select().from(t.advances).where(eq(t.advances.masterId, master.id)));
+            const users = new Map((await db.select({ id: t.users.id, n: t.users.fullName }).from(t.users)).map((x) => [x.id, x.n]));
             if (!rows.length) return <p className="muted py-6 text-center">{l("Chưa có tạm ứng cho hồ sơ này", "No advances for this job")}</p>;
-            return rows.map((a) => {
-              const b = advanceBalance(a);
+            const balances = await Promise.all(rows.map((a) => advanceBalance(a)));
+            return rows.map((a, i) => {
+              const b = balances[i];
               const s = ADVANCE_STATUS[a.status];
               return (
                 <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 py-2 last:border-0 dark:border-slate-800">
@@ -233,7 +234,7 @@ export function JobFinance({
       {ft === "invoices" && financeAccess(u) && (
         <Ledger
           jobs={[master, ...all.filter((x) => x.masterId === master.id)]}
-          rows={db.select().from(t.records).all().filter((r) => r.jobId && ids.includes(r.jobId))}
+          rows={(await db.select().from(t.records)).filter((r) => r.jobId && ids.includes(r.jobId))}
           lang={lang}
           u={u}
           page="finance"

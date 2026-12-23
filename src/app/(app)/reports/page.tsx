@@ -28,16 +28,15 @@ export default async function ReportsPage({
   const p = (await searchParams).p ?? "30";
   const from = since(p);
 
-  const jobs = db
-    .select()
-    .from(t.jobs)
-    .all()
+  const jobs = (await db
+      .select()
+      .from(t.jobs))
     .filter((j) => canViewDept(user, j.departmentId))
     .filter((j) => !from || j.createdAt >= from);
   const jobIds = new Set(jobs.map((j) => j.id));
   const isOpen = (s: string) => s === "OPEN" || s === "IN_PROGRESS";
 
-  const byDept = getDepartments().map((d) => {
+  const byDept = (await getDepartments()).map((d) => {
     const js = jobs.filter((j) => j.departmentId === d.id);
     return {
       name: deptName(d, lang),
@@ -47,10 +46,9 @@ export default async function ReportsPage({
     };
   });
 
-  const customers = db
-    .select({ id: t.customers.id, name: t.customers.shortName })
-    .from(t.customers)
-    .all();
+  const customers = (await db
+      .select({ id: t.customers.id, name: t.customers.shortName })
+      .from(t.customers));
   const byCustomer = customers
     .map((c) => {
       const js = jobs.filter((j) => j.customerId === c.id);
@@ -65,10 +63,10 @@ export default async function ReportsPage({
     .sort((a, b) => b.total - a.total);
 
   const today = todayIso();
-  const tasks = loadVisibleTasks(user).filter((x) =>
+  const tasks = (await loadVisibleTasks(user)).filter((x) =>
     x.jobId ? jobIds.has(x.jobId) : !from,
   );
-  const byPerson = getActiveUsers()
+  const byPerson = (await getActiveUsers())
     .map((u) => {
       const ts = tasks.filter((x) => x.assigneeId === u.id);
       return {
@@ -138,10 +136,9 @@ export default async function ReportsPage({
             lang={lang}
             page="profitability"
             jobs={jobs}
-            rows={db
-              .select()
-              .from(t.records)
-              .all()
+            rows={(await db
+                          .select()
+                          .from(t.records))
               .filter((r) => r.jobId && jobIds.has(r.jobId))}
           />
         )}

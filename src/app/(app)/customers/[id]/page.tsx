@@ -4,7 +4,7 @@ import { label } from "@/lib/workspace";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, asc, eq } from "drizzle-orm";
-import { db, t } from "@/db";
+import { db, t, first } from "@/db";
 import {
   requireUser,
   canEditOtherServices,
@@ -27,34 +27,32 @@ export default async function CustomerPage({
   if (!canViewOtherServices(user))
     return <p className="error">{tr("c.noPermission")}</p>;
   const { id } = await params;
-  const year = parseYear((await searchParams).year);
-  const c = db.select().from(t.customers).where(eq(t.customers.id, id)).get();
+  const year = (await parseYear((await searchParams).year));
+  const c = (await first(db.select().from(t.customers).where(eq(t.customers.id, id))));
   if (!c) notFound();
 
-  const jobs = portfolio(user).filter((j) => j.customerId === id);
-  const rows = db
-    .select()
-    .from(t.records)
-    .all()
+  const jobs = (await portfolio(user)).filter((j) => j.customerId === id);
+  const rows = (await db
+      .select()
+      .from(t.records))
     .filter(
       (r) =>
         r.customerId === id && r.jobId && jobs.some((j) => j.id === r.jobId),
     );
   const sum = totals(rows);
-  const trips = db
-    .select({
-      id: t.customerTrips.id,
-      ref: t.customerTrips.ref,
-      service: t.customerTrips.service,
-      vessel: t.customerTrips.vessel,
-      folderName: t.customerTrips.folderName,
-    })
-    .from(t.customerTrips)
-    .where(
-      and(eq(t.customerTrips.customerId, id), eq(t.customerTrips.year, year)),
-    )
-    .orderBy(asc(t.customerTrips.ref))
-    .all();
+  const trips = (await db
+      .select({
+        id: t.customerTrips.id,
+        ref: t.customerTrips.ref,
+        service: t.customerTrips.service,
+        vessel: t.customerTrips.vessel,
+        folderName: t.customerTrips.folderName,
+      })
+      .from(t.customerTrips)
+      .where(
+        and(eq(t.customerTrips.customerId, id), eq(t.customerTrips.year, year)),
+      )
+      .orderBy(asc(t.customerTrips.ref)));
 
   return (
     <div className="space-y-4">

@@ -1,13 +1,13 @@
 /**
- * Creates the database (runs migrations) and inserts the starting data:
+ * Inserts the starting data (run `npm run db:migrate` first):
  * the six departments, the admin account, the customer list and the 2027 AGY voyages.
  * Safe to run more than once — existing rows are left alone.
  *
  *   npm run setup
  */
-import bcrypt from "bcryptjs";
 import { eq, sql } from "drizzle-orm";
-import { db, t } from "../src/db";
+import { db, t, first } from "../src/db";
+import { createAuthUser } from "../src/lib/authUsers";
 
 const DEPARTMENTS = [
   { code: "AGENCY", nameVi: "Agency", nameEn: "Agency" },
@@ -42,33 +42,32 @@ const VOYAGES_2027: { ref: string; vesselName: string; cargo: string; quantity: 
 ];
 
 async function main() {
-  DEPARTMENTS.forEach((d, i) => {
-    if (!db.select().from(t.departments).where(eq(t.departments.code, d.code)).get()) {
-      db.insert(t.departments).values({ ...d, sortOrder: i }).run();
+  for (const [i, d] of DEPARTMENTS.entries()) {
+    if (!(await first(db.select().from(t.departments).where(eq(t.departments.code, d.code))))) {
+      await db.insert(t.departments).values({ ...d, sortOrder: i });
     }
-  });
+  }
   console.log("✓ departments");
 
-  if (!db.select().from(t.users).where(eq(t.users.username, "admin")).get()) {
+  if (!(await first(db.select().from(t.users).where(eq(t.users.username, "admin"))))) {
     const password = process.env.ADMIN_PASSWORD || "ChangeMe123";
-    db.insert(t.users)
-      .values({
-        username: "admin",
-        fullName: "Quản trị viên",
-        email: "admin@example.com",
-        role: "ADMIN",
-        passwordHash: await bcrypt.hash(password, 10),
-        mustChangePassword: true,
-      })
-      .run();
+    await db.insert(t.users)
+            .values({
+              username: "admin",
+              fullName: "Quản trị viên",
+              email: "admin@example.com",
+              role: "ADMIN",
+              authId: await createAuthUser("admin", password),
+              mustChangePassword: true,
+            });
     console.log(`✓ admin user created — username "admin", password "${password}" (you'll be asked to change it)`);
   } else {
     console.log("• admin user already exists");
   }
 
-  const customerCount = db.select({ n: sql<number>`count(*)` }).from(t.customers).where(sql`id != 'pending-client'`).get()!.n;
+  const customerCount = (await first(db.select({ n: sql<number>`count(*)::int` }).from(t.customers).where(sql`id != 'pending-client'`)))!.n;
   if (customerCount === 0) {
-    for (const [code, name] of CUSTOMERS) db.insert(t.customers).values({ code, name, shortName: name }).run();
+    for (const [code, name] of CUSTOMERS) await db.insert(t.customers).values({ code, name, shortName: name });
     console.log(`✓ ${CUSTOMERS.length} customers`);
   } else {
     console.log("• customers already present");
@@ -76,8 +75,8 @@ async function main() {
 
   let added = 0;
   for (const v of VOYAGES_2027) {
-    if (db.select().from(t.agencyCalls).where(eq(t.agencyCalls.ref, v.ref)).get()) continue;
-    db.insert(t.agencyCalls).values({ ...v, year: 2027, folderName: `${v.ref} - ${v.vesselName}` }).run();
+    if ((await first(db.select().from(t.agencyCalls).where(eq(t.agencyCalls.ref, v.ref))))) continue;
+    await db.insert(t.agencyCalls).values({ ...v, year: 2027, folderName: `${v.ref} - ${v.vesselName}` });
     added++;
   }
   console.log(`✓ ${added} AGY 2027 voyages added`);

@@ -1,11 +1,10 @@
 import "server-only";
 import { cache } from "react";
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
-import { db, t } from "@/db";
+import { db, t, first } from "@/db";
 import type { AccessLevel, Role } from "@/db/schema";
-import { SESSION_COOKIE, verifySession } from "./session";
+import { supabaseServer } from "./supabase/server";
 
 export type CurrentUser = {
   id: string;
@@ -23,18 +22,19 @@ export type CurrentUser = {
 const RANK: Record<AccessLevel, number> = { NONE: 0, VIEW: 1, FULL: 2 };
 
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
-  const store = await cookies();
-  const userId = await verifySession(store.get(SESSION_COOKIE)?.value);
-  if (!userId) return null;
-  const user = db.select().from(t.users).where(eq(t.users.id, userId)).get();
+  // Supabase Auth session → the matching IDC user (users.auth_id)
+  const supabase = await supabaseServer();
+  const { data } = await supabase.auth.getClaims();
+  const authId = data?.claims?.sub;
+  if (!authId) return null;
+  const user = (await first(db.select().from(t.users).where(eq(t.users.authId, authId))));
   if (!user || !user.active) return null;
 
-  const depts = db.select().from(t.departments).all();
-  const rows = db
-    .select()
-    .from(t.departmentAccess)
-    .where(eq(t.departmentAccess.userId, user.id))
-    .all();
+  const depts = (await db.select().from(t.departments));
+  const rows = (await db
+      .select()
+      .from(t.departmentAccess)
+      .where(eq(t.departmentAccess.userId, user.id)));
   const access: Record<string, AccessLevel> = {};
   const accessByCode: Record<string, AccessLevel> = {};
   for (const d of depts) {

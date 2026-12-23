@@ -13,7 +13,7 @@ export default async function MyExpenses() {
   const u = await requireUser();
   const lang = await getLang();
   const vi = lang === "vi";
-  const rows = listExpenses(u, { mineOnly: true });
+  const rows = (await listExpenses(u, { mineOnly: true }));
   const sum = (f: (e: (typeof rows)[number]) => boolean) => rows.filter(f).reduce((s, e) => s + e.amountVnd, 0);
   const mineEmp = (e: (typeof rows)[number]) => e.paidBy === "EMPLOYEE" && e.employeeId === u.id;
   const cards: [string, number, string?][] = [
@@ -35,7 +35,7 @@ export default async function MyExpenses() {
             <Link className="link" href="/advances">{vi ? "Tạm ứng của tôi →" : "My cash advances →"}</Link>
           </p>
         </div>
-        <ExpenseButton lang={lang} data={expenseFormData(u, lang)} label={vi ? "+ Chi phí mới" : "+ New expense"} />
+        <ExpenseButton lang={lang} data={(await expenseFormData(u, lang))} label={vi ? "+ Chi phí mới" : "+ New expense"} />
       </div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {cards.map(([k, v, cls]) => (
