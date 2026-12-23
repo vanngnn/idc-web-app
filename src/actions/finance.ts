@@ -1,0 +1,401 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { and, eq, inArray, isNull } from "drizzle-orm";
+import { db, t } from "@/db";
+import type { PaidBy } from "@/db/schema";
+import { requireUser } from "@/lib/auth";
+import { audit } from "@/lib/audit";
+import { str, todayIso } from "@/lib/format";
+import { getT } from "@/lib/i18n-server";
+import { CATEGORY_GROUPS, equalSplit, vnd } from "@/lib/finance";
+import { foldersFor } from "@/lib/docFolders";
+import { portfolio } from "@/lib/portfolio";
+import { canEditJobDept } from "@/lib/auth";
+import {
+  advanceBalance,
+  canApproveFinance,
+  findDuplicates,
+  nextFinanceRef,
+  parseTargets,
+  storeJobFile,
+  storeReceipt,
+  type DupFlag,
+} from "@/lib/financeServer";
+
+export type SaveResult = { ok?: boolean; error?: string; id?: string; ref?: string; duplicates?: DupFlag[] };
+
+const CATEGORIES = new Set(CATEGORY_GROUPS.flatMap((g) => g.items.map((i) => i[0])));
+const PAID: PaidBy[] = ["COMPANY", "EMPLOYEE", "SUPPLIER", "ADVANCE"];
+
+function refresh() {
+  revalidatePath("/", "layout");
+}
+
+/**
+ * Create or update an expense (one receipt), its equal-split allocations and its files.
+ * intent=draft keeps it as a draft, intent=submit sends it to accounting.
+ */
+export async function saveExpense(_p: SaveResult | undefined, fd: FormData): Promise<SaveResult> {
+  const u = await requireUser();
+  const { lang } = await getT();
+  const vi = lang === "vi";
+  const l = (a: string, b: string) => (vi ? a : b);
+  const f = (k: string) => str(fd.get(k));
+  const accountant = canApproveFinance(u);
+
+  const id = f("id");
+  const old = id ? db.select().from(t.expenses).where(eq(t.expenses.id, id)).get() : undefined;
+  if (id && !old) return { error: "Not found" };
+  if (old) {
+    const mine = old.createdById === u.id || old.employeeId === u.id;
+    const editable =
+      (mine && (old.status === "DRAFT" || old.status === "RETURNED")) ||
+      (accountant && old.status !== "REJECTED" && !old.reimbursementId);
+    if (!editable) return { error: l("Không thể sửa chi phí này", "This expense can't be edited") };
+    if (old.status === "APPROVED" && !f("changeReason"))
+      return { error: l("Nhập lý do khi sửa chi phí đã duyệt", "Give a reason for changing an approved expense") };
+  }
+
+  const title = f("title"),
+    category = f("category"),
+    expenseDate = f("expenseDate");
+  const amount = Number(String(fd.get("amount") ?? "").replace(/[^\d.]/g, ""));
+  const currency = f("currency") === "USD" ? "USD" : "VND";
+  const rate = currency === "VND" ? 1 : Number(f("exchangeRate"));
+  const paidBy = f("paidBy") as PaidBy;
+  if (!title || !category || !CATEGORIES.has(category) || !expenseDate || !(amount > 0) || !PAID.includes(paidBy))
+    return { error: l("Vui lòng điền đủ các ô bắt buộc", "Please fill in the required fields") };
+  if (currency !== "VND" && !(rate > 0)) return { error: l("Nhập tỷ giá quy đổi sang VND", "Enter the exchange rate to VND") };
+  const amountVnd = Math.round(amount * rate);
+
+  // who paid / who is owed — employees can only claim for themselves
+  let employeeId = f("employeeId");
+  if (paidBy === "EMPLOYEE" || paidBy === "ADVANCE") {
+    if (!employeeId) employeeId = u.id;
+    if (employeeId !== u.id && !accountant) return { error: l("Chỉ kế toán được nhập thay nhân viên khác", "Only accounting can enter expenses for someone else") };
+  } else employeeId = employeeId || null;
+
+  let advanceId: string | null = null;
+  if (paidBy === "ADVANCE") {
+    advanceId = f("advanceId");
+    const adv = advanceId ? db.select().from(t.advances).where(eq(t.advances.id, advanceId)).get() : undefined;
+    if (!adv || adv.status !== "ISSUED" || adv.employeeId !== employeeId)
+      return { error: l("Chọn khoản tạm ứng đã chi cho nhân viên này", "Choose an issued advance for this employee") };
+  }
+
+  const overhead = fd.get("overhead") === "1";
+  const targets = overhead ? [] : parseTargets(fd.getAll("targets").map(String), u);
+  if (typeof targets === "string") return { error: l("Hồ sơ / dịch vụ không hợp lệ", "Invalid job or service") };
+  if (!overhead && targets.length === 0) return { error: l("Chọn ít nhất một hồ sơ hoặc dịch vụ", "Choose at least one job or service") };
+
+  // receipt files
+  const uploads = fd.getAll("files").filter((x): x is File => x instanceof File && x.size > 0);
+  const stored: { name: string; mime: string; size: number; sha256: string }[] = [];
+  for (const file of uploads) {
+    if (file.size > 20 * 1024 * 1024) return { error: l(`Tệp ${file.name} lớn hơn 20 MB`, `${file.name} is larger than 20 MB`) };
+    const buf = Buffer.from(await file.arrayBuffer());
+    const { sha256 } = storeReceipt(buf, file.name);
+    stored.push({ name: file.name, mime: file.type, size: file.size, sha256 });
+  }
+  const removeFiles = fd.getAll("removeFile").map(String);
+
+  const submit = f("intent") === "submit";
+  const values = {
+    title,
+    category,
+    expenseDate,
+    amount,
+    currency,
+    exchangeRate: rate,
+    amountVnd,
+    merchant: f("merchant"),
+    invoiceNo: f("invoiceNo"),
+    paidBy,
+    employeeId,
+    advanceId,
+    overhead,
+    billable: !overhead && fd.get("billable") === "1",
+    note: f("note"),
+  };
+
+  const result = db.transaction(() => {
+    let expenseId: string, ref: string;
+    if (old) {
+      const status =
+        old.status === "APPROVED" ? "APPROVED" : submit ? "SUBMITTED" : old.status === "SUBMITTED" ? "SUBMITTED" : old.status;
+      db.update(t.expenses)
+        .set({ ...values, status, ...(submit && old.status !== "APPROVED" ? { submittedAt: new Date(), statusNote: null } : {}) })
+        .where(eq(t.expenses.id, old.id))
+        .run();
+      expenseId = old.id;
+      ref = old.ref;
+      db.delete(t.expenseAllocations).where(eq(t.expenseAllocations.expenseId, old.id)).run();
+      if (removeFiles.length)
+        db.delete(t.expenseFiles)
+          .where(and(eq(t.expenseFiles.expenseId, old.id), inArray(t.expenseFiles.id, removeFiles)))
+          .run();
+    } else {
+      ref = nextFinanceRef("EXP");
+      expenseId = db
+        .insert(t.expenses)
+        .values({
+          ...values,
+          ref,
+          status: submit ? "SUBMITTED" : "DRAFT",
+          submittedAt: submit ? new Date() : null,
+          createdById: u.id,
+        })
+        .returning({ id: t.expenses.id })
+        .get().id;
+    }
+    // equal split, exact to the đồng
+    const parts = equalSplit(amountVnd, targets.length);
+    targets.forEach((tg, i) =>
+      db.insert(t.expenseAllocations).values({ expenseId, masterId: tg.masterId, serviceJobId: tg.serviceJobId, amountVnd: parts[i] }).run(),
+    );
+    for (const s of stored)
+      db.insert(t.expenseFiles)
+        .values({ expenseId, fileName: s.name, mime: s.mime, size: s.size, sha256: s.sha256, uploadedById: u.id })
+        .run();
+    return { expenseId, ref };
+  });
+
+  audit(
+    u.id,
+    old ? (old.status === "APPROVED" ? "expense.adjust" : submit ? "expense.submit" : "expense.update") : submit ? "expense.submit" : "expense.create",
+    "Expense",
+    [result.ref, vnd(amountVnd), targets.length > 1 ? `${targets.length} jobs` : null, f("changeReason")].filter(Boolean).join("; "),
+    result.expenseId,
+  );
+
+  const hashes = db
+    .select({ h: t.expenseFiles.sha256 })
+    .from(t.expenseFiles)
+    .where(eq(t.expenseFiles.expenseId, result.expenseId))
+    .all()
+    .map((x) => x.h);
+  const duplicates = findDuplicates({ id: result.expenseId, amountVnd, expenseDate, merchant: values.merchant, invoiceNo: values.invoiceNo, employeeId, hashes });
+  if (duplicates.length) audit(u.id, "expense.duplicate_flag", "Expense", `${result.ref} ~ ${duplicates.map((d) => d.ref).join(", ")}`, result.expenseId);
+
+  refresh();
+  return { ok: true, id: result.expenseId, ref: result.ref, duplicates };
+}
+
+/** Accounting decision on a submitted expense. */
+export async function decideExpense(id: string, decision: "approve" | "reject" | "return", note?: string) {
+  const u = await requireUser();
+  if (!canApproveFinance(u)) return { error: "Permission denied" };
+  const e = db.select().from(t.expenses).where(eq(t.expenses.id, id)).get();
+  if (!e || e.status !== "SUBMITTED") return { error: "Not pending" };
+  if (decision !== "approve" && !note?.trim()) return { error: "Reason required" };
+  db.update(t.expenses)
+    .set(
+      decision === "approve"
+        ? { status: "APPROVED", approvedById: u.id, approvedAt: new Date(), statusNote: null }
+        : { status: decision === "reject" ? "REJECTED" : "RETURNED", statusNote: note!.trim() },
+    )
+    .where(eq(t.expenses.id, id))
+    .run();
+  audit(u.id, "expense." + decision, "Expense", [e.ref, note].filter(Boolean).join("; "), id);
+  refresh();
+  return { ok: true };
+}
+
+export async function deleteDraftExpense(id: string) {
+  const u = await requireUser();
+  const e = db.select().from(t.expenses).where(eq(t.expenses.id, id)).get();
+  if (!e || e.status !== "DRAFT" || e.createdById !== u.id) return { error: "Not allowed" };
+  db.delete(t.expenses).where(eq(t.expenses.id, id)).run();
+  audit(u.id, "expense.delete", "Expense", e.ref, id);
+  refresh();
+  return { ok: true };
+}
+
+export async function markSupplierPaid(id: string) {
+  const u = await requireUser();
+  if (!canApproveFinance(u)) return { error: "Permission denied" };
+  const e = db.select().from(t.expenses).where(eq(t.expenses.id, id)).get();
+  if (!e || e.status !== "APPROVED" || e.paidBy !== "SUPPLIER" || e.supplierPaidAt) return { error: "Not allowed" };
+  db.update(t.expenses).set({ supplierPaidAt: new Date() }).where(eq(t.expenses.id, id)).run();
+  audit(u.id, "expense.supplier_paid", "Expense", e.ref, id);
+  refresh();
+  return { ok: true };
+}
+
+/**
+ * Pay several employees' approved, unreimbursed expenses — one reimbursement (one transfer)
+ * per employee, all sharing a batch reference. Paying does not create another expense.
+ */
+export async function payReimbursements(_p: { ok?: boolean; error?: string; message?: string } | undefined, fd: FormData) {
+  const u = await requireUser();
+  const { lang } = await getT();
+  const vi = lang === "vi";
+  if (!canApproveFinance(u)) return { error: "Permission denied" };
+  const employees = fd.getAll("employee").map(String).filter(Boolean);
+  const paidOn = str(fd.get("paidOn")) ?? todayIso();
+  const method = fd.get("method") === "CASH" ? "CASH" : "BANK";
+  const reference = str(fd.get("reference"));
+  if (!employees.length) return { error: vi ? "Chọn ít nhất một nhân viên" : "Select at least one employee" };
+
+  const batch = employees.length > 1 ? `B${Date.now().toString(36).toUpperCase()}` : null;
+  let total = 0,
+    count = 0;
+  db.transaction(() => {
+    for (const emp of employees) {
+      const due = db
+        .select()
+        .from(t.expenses)
+        .where(and(eq(t.expenses.employeeId, emp), eq(t.expenses.paidBy, "EMPLOYEE"), eq(t.expenses.status, "APPROVED"), isNull(t.expenses.reimbursementId)))
+        .all();
+      if (!due.length) continue;
+      const amount = due.reduce((s, x) => s + x.amountVnd, 0);
+      const ref = nextFinanceRef("RMB");
+      const r = db
+        .insert(t.reimbursements)
+        .values({ ref, batch, employeeId: emp, amountVnd: amount, paidOn, method, reference, createdById: u.id })
+        .returning({ id: t.reimbursements.id })
+        .get();
+      db.update(t.expenses).set({ reimbursementId: r.id }).where(inArray(t.expenses.id, due.map((x) => x.id))).run();
+      audit(u.id, "reimbursement.pay", "Reimbursement", `${ref}; ${vnd(amount)}; ${due.map((x) => x.ref).join(", ")}`, r.id);
+      total += amount;
+      count++;
+    }
+  });
+  refresh();
+  return {
+    ok: true,
+    message: vi ? `Đã ghi nhận ${count} khoản hoàn ứng, tổng ${vnd(total)}` : `Recorded ${count} reimbursements, ${vnd(total)} in total`,
+  };
+}
+
+// ───────── cash advances ─────────
+
+export async function requestAdvance(_p: { ok?: boolean; error?: string } | undefined, fd: FormData) {
+  const u = await requireUser();
+  const { lang } = await getT();
+  const vi = lang === "vi";
+  const amount = Math.round(Number(String(fd.get("amount") ?? "").replace(/[^\d]/g, "")));
+  const purpose = str(fd.get("purpose"));
+  if (!(amount > 0) || !purpose) return { error: vi ? "Nhập số tiền và mục đích" : "Enter the amount and purpose" };
+  let employeeId = str(fd.get("employeeId")) ?? u.id;
+  if (employeeId !== u.id && !canApproveFinance(u)) employeeId = u.id;
+  const masterId = str(fd.get("masterId"));
+  if (masterId && !portfolio(u).some((j) => j.id === masterId && j.service === "AGY" && !j.masterId))
+    return { error: "AGY" };
+  const ref = nextFinanceRef("ADV");
+  const row = db
+    .insert(t.advances)
+    .values({ ref, employeeId, masterId, purpose, amountVnd: amount, deadline: str(fd.get("deadline")), createdById: u.id })
+    .returning({ id: t.advances.id })
+    .get();
+  audit(u.id, "advance.request", "Advance", `${ref}; ${vnd(amount)}`, row.id);
+  refresh();
+  return { ok: true };
+}
+
+export async function decideAdvance(id: string, decision: "approve" | "reject" | "cancel", note?: string) {
+  const u = await requireUser();
+  const a = db.select().from(t.advances).where(eq(t.advances.id, id)).get();
+  if (!a) return { error: "Not found" };
+  if (decision === "cancel") {
+    if (a.createdById !== u.id && !canApproveFinance(u)) return { error: "Permission denied" };
+    if (a.status !== "SUBMITTED" && a.status !== "APPROVED") return { error: "Not allowed" };
+    db.update(t.advances).set({ status: "CANCELLED" }).where(eq(t.advances.id, id)).run();
+  } else {
+    if (!canApproveFinance(u) || a.status !== "SUBMITTED") return { error: "Not allowed" };
+    if (decision === "reject" && !note?.trim()) return { error: "Reason required" };
+    db.update(t.advances)
+      .set(decision === "approve" ? { status: "APPROVED", approvedById: u.id } : { status: "REJECTED", statusNote: note!.trim() })
+      .where(eq(t.advances.id, id))
+      .run();
+  }
+  audit(u.id, "advance." + decision, "Advance", [a.ref, note].filter(Boolean).join("; "), id);
+  refresh();
+  return { ok: true };
+}
+
+export async function issueAdvance(_p: { ok?: boolean; error?: string } | undefined, fd: FormData) {
+  const u = await requireUser();
+  const id = String(fd.get("id"));
+  const a = db.select().from(t.advances).where(eq(t.advances.id, id)).get();
+  if (!canApproveFinance(u) || !a || a.status !== "APPROVED") return { error: "Not allowed" };
+  db.update(t.advances)
+    .set({
+      status: "ISSUED",
+      issuedOn: str(fd.get("issuedOn")) ?? todayIso(),
+      issueMethod: fd.get("method") === "CASH" ? "CASH" : "BANK",
+      issueReference: str(fd.get("reference")),
+    })
+    .where(eq(t.advances.id, id))
+    .run();
+  audit(u.id, "advance.issue", "Advance", `${a.ref}; ${vnd(a.amountVnd)}`, id);
+  refresh();
+  return { ok: true };
+}
+
+/** Close an advance: record the money returned by the employee or paid extra by the company. */
+export async function settleAdvance(_p: { ok?: boolean; error?: string } | undefined, fd: FormData) {
+  const u = await requireUser();
+  const { lang } = await getT();
+  const vi = lang === "vi";
+  const id = String(fd.get("id"));
+  const a = db.select().from(t.advances).where(eq(t.advances.id, id)).get();
+  if (!canApproveFinance(u) || !a || a.status !== "ISSUED") return { error: "Not allowed" };
+  const b = advanceBalance(a);
+  if (b.pending > 0)
+    return { error: vi ? "Còn chi phí chờ duyệt trên khoản tạm ứng này" : "Expenses against this advance are still pending approval" };
+  // balance > 0: employee returns it; < 0: company pays the shortfall
+  const refunded = b.balance > 0 ? b.balance : 0;
+  const extra = b.balance < 0 ? -b.balance : 0;
+  db.update(t.advances)
+    .set({
+      status: "SETTLED",
+      refundedVnd: a.refundedVnd + refunded,
+      extraPaidVnd: a.extraPaidVnd + extra,
+      settledOn: str(fd.get("settledOn")) ?? todayIso(),
+      statusNote: str(fd.get("note")),
+    })
+    .where(eq(t.advances.id, id))
+    .run();
+  audit(u.id, "advance.settle", "Advance", `${a.ref}; ${refunded ? "refund " + vnd(refunded) : extra ? "extra " + vnd(extra) : "balanced"}`, id);
+  refresh();
+  return { ok: true };
+}
+
+// ───────── job documents ─────────
+
+export async function uploadJobFiles(_p: { ok?: boolean; error?: string } | undefined, fd: FormData) {
+  const u = await requireUser();
+  const jobId = String(fd.get("jobId"));
+  const folder = String(fd.get("folder"));
+  const job = portfolio(u).find((j) => j.id === jobId);
+  if (!job) return { error: "Not found" };
+  if (!foldersFor(job.service).some((x) => x[0] === folder)) return { error: "Folder" };
+  const files = fd.getAll("files").filter((x): x is File => x instanceof File && x.size > 0);
+  if (!files.length) return { error: "No files" };
+  for (const file of files) {
+    if (file.size > 50 * 1024 * 1024) return { error: `${file.name} > 50 MB` };
+    const stored = storeJobFile(job.code, folder, Buffer.from(await file.arrayBuffer()), file.name);
+    const row = db
+      .insert(t.jobFiles)
+      .values({ jobId, folder, fileName: file.name, storedName: stored, mime: file.type, size: file.size, uploadedById: u.id })
+      .returning({ id: t.jobFiles.id })
+      .get();
+    audit(u.id, "document.upload", "Job", `${job.code} / ${folder} / ${file.name}`, row.id);
+  }
+  revalidatePath(`/jobs/${jobId}`);
+  return { ok: true };
+}
+
+export async function deleteJobFile(id: string) {
+  const u = await requireUser();
+  const f = db.select().from(t.jobFiles).where(eq(t.jobFiles.id, id)).get();
+  if (!f || f.deletedAt) return { error: "Not found" };
+  const job = portfolio(u).find((j) => j.id === f.jobId);
+  if (!job || (f.uploadedById !== u.id && !canEditJobDept(u, job.departmentId))) return { error: "Permission denied" };
+  db.update(t.jobFiles).set({ deletedAt: new Date(), deletedById: u.id }).where(eq(t.jobFiles.id, id)).run();
+  audit(u.id, "document.delete", "Job", `${job.code} / ${f.folder} / ${f.fileName}`, id);
+  revalidatePath(`/jobs/${f.jobId}`);
+  return { ok: true };
+}

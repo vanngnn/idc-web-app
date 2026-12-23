@@ -1,0 +1,55 @@
+import "server-only";
+import { desc } from "drizzle-orm";
+import { db, t } from "@/db";
+import type { CurrentUser } from "./auth";
+import { portfolio } from "./portfolio";
+import { seesAllFinance } from "./financeServer";
+
+export type ExpenseRow = typeof t.expenses.$inferSelect & {
+  employee: string | null;
+  files: number;
+  /** allocation lines with their job references */
+  lines: { masterId: string; masterCode: string; serviceJobId: string | null; serviceCode: string | null; amountVnd: number }[];
+};
+
+/**
+ * Expenses this user may see: accounting sees all; others see the ones they
+ * created or claim, plus — for job pages — those charged to jobs they can see.
+ */
+export function listExpenses(u: CurrentUser, opts: { mineOnly?: boolean; jobIds?: string[] } = {}): ExpenseRow[] {
+  const jobs = new Map(portfolio(u).map((j) => [j.id, j]));
+  const users = new Map(db.select({ id: t.users.id, n: t.users.fullName }).from(t.users).all().map((x) => [x.id, x.n]));
+  const allocs = db.select().from(t.expenseAllocations).all();
+  const files = db.select({ e: t.expenseFiles.expenseId }).from(t.expenseFiles).all();
+  const all = seesAllFinance(u) && !opts.mineOnly;
+  return db
+    .select()
+    .from(t.expenses)
+    .orderBy(desc(t.expenses.expenseDate), desc(t.expenses.ref))
+    .all()
+    .map((e) => ({
+      ...e,
+      employee: e.employeeId ? (users.get(e.employeeId) ?? null) : null,
+      files: files.filter((f) => f.e === e.id).length,
+      lines: allocs
+        .filter((a) => a.expenseId === e.id)
+        .map((a) => ({
+          masterId: a.masterId,
+          masterCode: jobs.get(a.masterId)?.code ?? "—",
+          serviceJobId: a.serviceJobId,
+          serviceCode: a.serviceJobId ? (jobs.get(a.serviceJobId)?.code ?? null) : null,
+          amountVnd: a.amountVnd,
+        })),
+    }))
+    .filter((e) => {
+      const mine = e.createdById === u.id || e.employeeId === u.id;
+      if (opts.mineOnly) return mine;
+      if (opts.jobIds) {
+        const ids = new Set(opts.jobIds);
+        const touches = e.lines.some((x) => ids.has(x.masterId) || (x.serviceJobId && ids.has(x.serviceJobId)));
+        // drafts stay private to their author
+        return touches && (e.status !== "DRAFT" || mine) && (all || mine || e.status !== "DRAFT");
+      }
+      return all || mine;
+    });
+}
