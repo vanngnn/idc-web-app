@@ -16,6 +16,7 @@ export function ExpenseActions({
   canDecide,
   canPaySupplier,
   canDelete,
+  editHref,
 }: {
   lang: Lang;
   data: ExpenseFormData;
@@ -24,6 +25,8 @@ export function ExpenseActions({
   canDecide: boolean;
   canPaySupplier: boolean;
   canDelete: boolean;
+  /** expenses entered from a template are edited on their own page */
+  editHref?: string;
 }) {
   const vi = lang === "vi";
   const l = (a: string, b: string) => (vi ? a : b);
@@ -61,7 +64,7 @@ export function ExpenseActions({
           </button>
         )}
         {canEdit && (
-          <button className="btn" onClick={() => setEditing(true)}>
+          <button className="btn" onClick={() => (editHref ? router.push(editHref) : setEditing(true))}>
             {expense.status === "DRAFT" || expense.status === "RETURNED" ? l("Sửa & gửi duyệt", "Edit & submit") : l("Sửa", "Edit")}
           </button>
         )}

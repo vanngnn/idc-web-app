@@ -2,7 +2,7 @@ import { VendorName } from "@/components/VendorInput";
 import { vendorFinder } from "@/lib/vendorServer";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, inArray } from "drizzle-orm";
 import { AlertTriangle, Paperclip } from "lucide-react";
 import { db, t, first } from "@/db";
 import { requireUser } from "@/lib/auth";
@@ -14,6 +14,8 @@ import { categoryName, PAID_BY, paymentState, vnd } from "@/lib/finance";
 import { fmtDate } from "@/lib/format";
 import { fmtStamp } from "@/lib/dates";
 import { serviceName } from "@/lib/workspace";
+import { loadSheets } from "@/lib/sheetServer";
+import { fieldsOf, isTemplate, readSheet, TEMPLATE } from "@/lib/expenseTemplates";
 import { StatusPill } from "@/components/ExpenseTable";
 import { ExpenseActions } from "@/components/ExpenseActions";
 
@@ -42,6 +44,13 @@ export default async function ExpensePage({ params }: { params: Promise<{ id: st
   const history = (await db.select().from(t.auditLogs).where(eq(t.auditLogs.entityId, id)).orderBy(desc(t.auditLogs.createdAt)));
   const [pay, payCls] = paymentState(e, vi);
 
+  const sheets = (await loadSheets()) ?? [];
+  const sheet = sheets.find((s) => s.expenseId === id);
+  const tpl = sheet && isTemplate(sheet.template) ? sheet.template : null;
+  const filled = sheet ? readSheet(sheet.data) : null;
+  const others = sheet ? sheets.filter((s) => s.batch === sheet.batch && s.expenseId !== id).map((s) => s.expenseId) : [];
+  // drafts stay private to their author
+  const together = others.length ? (await db.select().from(t.expenses).where(inArray(t.expenses.id, others))).filter((x) => mine || (seesAllFinance(u) && x.status !== "DRAFT")) : [];
   const edit = (await expenseForEdit(id))!;
   const canEdit = ((mine && (e.status === "DRAFT" || e.status === "RETURNED")) || (accountant && e.status !== "REJECTED" && !e.reimbursementId));
 
@@ -81,6 +90,7 @@ export default async function ExpensePage({ params }: { params: Promise<{ id: st
           canEdit={canEdit}
           canDecide={accountant && e.status === "SUBMITTED"}
           canPaySupplier={accountant && e.status === "APPROVED" && e.paidBy === "SUPPLIER" && !e.supplierPaidAt}
+          editHref={sheet ? "/my-expenses/edit?id=" + id : undefined}
           canDelete={e.status === "DRAFT" && e.createdById === u.id}
         />
       </div>
@@ -114,6 +124,59 @@ export default async function ExpensePage({ params }: { params: Promise<{ id: st
           </div>
         )}
       </section>
+
+      {tpl && filled && (
+        <section className="card space-y-3">
+          <h2 className="section-title">
+            {l("Chi tiết", "Breakdown")} · {TEMPLATE[tpl].title}
+          </h2>
+          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {TEMPLATE[tpl].info
+              .filter((x) => filled.info[x.key])
+              .map((x) => (
+                <div key={x.key}>
+                  <dt className="text-xs text-slate-500">{vi ? x.name[0] : x.name[1]}</dt>
+                  <dd className="break-words">{filled.info[x.key]}</dd>
+                </div>
+              ))}
+          </dl>
+          <table className="table">
+            <tbody>
+              {fieldsOf(tpl)
+                .filter((x) => filled.amounts[x.key])
+                .map((x) => {
+                  const a = filled.amounts[x.key];
+                  return (
+                    <tr key={x.key}>
+                      <td>
+                        {vi ? x.name[0] : x.name[1]}
+                        {a.rate && (
+                          <span className="ml-2 text-xs tabular-nums text-slate-500">
+                            {a.qty} × {vnd(a.rate)}
+                          </span>
+                        )}
+                      </td>
+                      <td className="text-right tabular-nums">{vnd(a.vnd)}</td>
+                    </tr>
+                  );
+                })}
+            </tbody>
+          </table>
+          {together.length > 0 && (
+            <p className="text-sm">
+              {l("Khai báo cùng lần: ", "Entered together with: ")}
+              {together.map((x, i) => (
+                <span key={x.id}>
+                  {i > 0 && ", "}
+                  <Link className="link" href={"/expenses/" + x.id}>
+                    {x.ref}
+                  </Link>
+                </span>
+              ))}
+            </p>
+          )}
+        </section>
+      )}
 
       <section className="card space-y-2">
         <h2 className="section-title">{l("Phân bổ chi phí", "Charged to")}</h2>

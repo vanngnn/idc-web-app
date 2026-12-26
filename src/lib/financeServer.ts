@@ -8,6 +8,7 @@ import { canByCode, type CurrentUser } from "./auth";
 import { financeAccess, portfolio, type Job } from "./portfolio";
 import { workingYear } from "./numbering";
 import { hasAgency } from "./workspace";
+import { sheetJobs } from "./sheetServer";
 import { foldersFor } from "./docFolders";
 
 // ───────── permissions ─────────
@@ -71,6 +72,8 @@ export async function findDuplicates(e: {
   hashes: string[];
 }): Promise<DupFlag[]> {
   const flags = new Map<string, DupFlag>();
+  const sheetJob = await sheetJobs();
+  const myJob = e.id ? sheetJob.get(e.id) : undefined;
   const others = (await db
       .select()
       .from(t.expenses)
@@ -88,6 +91,8 @@ export async function findDuplicates(e: {
     if (norm(e.invoiceNo) && norm(o.invoiceNo) === norm(e.invoiceNo) && (!norm(e.merchant) || norm(o.merchant) === norm(e.merchant)))
       flags.set(o.id, { id: o.id, ref: o.ref, reason: "invoice" });
     else if (
+      // equal amounts on one day are normal when they are for different Refs
+      !(myJob && sheetJob.has(o.id) && sheetJob.get(o.id) !== myJob) &&
       o.amountVnd === e.amountVnd &&
       o.expenseDate === e.expenseDate &&
       ((norm(e.merchant) && norm(o.merchant) === norm(e.merchant)) || (e.employeeId && o.employeeId === e.employeeId))

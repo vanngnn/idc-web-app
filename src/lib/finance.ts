@@ -36,7 +36,18 @@ export const CATEGORY_GROUPS: { group: [string, string]; items: [string, string,
   ] },
 ];
 
+/** Expenses entered per Ref cover several kinds of cost, so their category is the template. */
+export const TEMPLATE_CATEGORIES: Record<string, [string, string]> = {
+  "tpl-AGY": ["Chi phí Agency", "Agency costs"],
+  "tpl-CCNN": ["Chi phí CC Nước ngoài", "Crew change costs (foreign)"],
+  "tpl-CCVN": ["Chi phí CC Việt Nam", "Crew change costs (Vietnamese)"],
+  "tpl-SPP": ["Chi phí Spare Parts", "Spare parts costs"],
+  "tpl-DN": ["Chi phí Dunnage", "Dunnage costs"],
+};
+
 export function categoryName(key: string, vi: boolean) {
+  const tpl = TEMPLATE_CATEGORIES[key];
+  if (tpl) return vi ? tpl[0] : tpl[1];
   for (const g of CATEGORY_GROUPS) for (const [k, a, b] of g.items) if (k === key) return vi ? a : b;
   return key;
 }

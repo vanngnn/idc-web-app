@@ -4,6 +4,8 @@ import { getLang } from "@/lib/i18n-server";
 import { canApproveFinance, duplicatesOf } from "@/lib/financeServer";
 import { listExpenses } from "@/lib/expenseQueries";
 import { vnd } from "@/lib/finance";
+import { loadRates } from "@/lib/sheetServer";
+import { RatesButton } from "@/components/sheets/RatesButton";
 import { ExpenseTable } from "@/components/ExpenseTable";
 
 export const metadata = { title: "Chi phí chờ duyệt" };
@@ -19,6 +21,7 @@ export default async function Approvals() {
   const missing = rows.filter((e) => !e.files).length;
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h1 className="h1">{vi ? "Chi phí chờ duyệt" : "Expense approvals"}</h1>
         <p className="muted">
@@ -27,6 +30,8 @@ export default async function Approvals() {
           {missing > 0 && <span className="ml-2 text-amber-600">{missing} {vi ? "thiếu biên lai" : "without receipt"}</span>}
         </p>
         <p className="help">{vi ? "Mở từng chi phí để xem biên lai, phân bổ và duyệt / trả lại / từ chối." : "Open each expense to check the receipt and allocation, then approve, return or reject."}</p>
+      </div>
+        <RatesButton vi={vi} rates={await loadRates()} />
       </div>
       <div className="card !p-0">
         <ExpenseTable rows={rows} vi={vi} flags={flags} empty={vi ? "Không có chi phí nào chờ duyệt 🎉" : "Nothing waiting for approval 🎉"} />

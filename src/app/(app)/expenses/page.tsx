@@ -5,7 +5,7 @@ import { getLang } from "@/lib/i18n-server";
 import { seesAllFinance, duplicatesOf } from "@/lib/financeServer";
 import { listExpenses } from "@/lib/expenseQueries";
 import { expenseFormData } from "@/lib/expenseOptions";
-import { CATEGORY_GROUPS, EXPENSE_STATUS, vnd } from "@/lib/finance";
+import { CATEGORY_GROUPS, TEMPLATE_CATEGORIES, EXPENSE_STATUS, vnd } from "@/lib/finance";
 import { ExpenseTable } from "@/components/ExpenseTable";
 import { ExpenseButton } from "@/components/ExpenseForm";
 import { FilterButtons, FilterField, filterGrid } from "@/components/CreatedFilters";
@@ -87,7 +87,7 @@ export default async function AllExpenses({ searchParams }: { searchParams: SP }
           <FilterField label={vi ? "Loại chi phí" : "Category"}>
             <select name="category" defaultValue={sp.category ?? ""} className="input">
               <option value="">{vi ? "Tất cả" : "All"}</option>
-              {CATEGORY_GROUPS.flatMap((g) => g.items).map(([k, a, b]) => (
+              {[...CATEGORY_GROUPS.flatMap((g) => g.items), ...Object.entries(TEMPLATE_CATEGORIES).map(([k, n]) => [k, ...n])].map(([k, a, b]) => (
                 <option key={k} value={k}>{vi ? a : b}</option>
               ))}
             </select>

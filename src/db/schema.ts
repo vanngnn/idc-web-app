@@ -297,6 +297,25 @@ export const expenseAllocations = pgTable(
   (t) => [index("alloc_expense_idx").on(t.expenseId), index("alloc_master_idx").on(t.masterId)],
 );
 
+/**
+ * The filled-in template behind an expense entered per Ref (Khai báo chi phí): one row per expense.
+ * The total, date, status and allocation stay on the expense itself.
+ */
+export const expenseSheets = pgTable(
+  "expense_sheets",
+  {
+    expenseId: text("expense_id").primaryKey().references(() => expenses.id, { onDelete: "cascade" }),
+    /** expenses sent together share this */
+    batch: text("batch").notNull(),
+    jobId: text("job_id").notNull().references(() => jobs.id),
+    template: text("template").notNull(), // AGY | CCNN | CCVN | SPP | DN
+    /** JSON: { info: {field: text}, amounts: {field: {vnd, qty?, rate?}} } */
+    data: text("data").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("expense_sheet_batch_idx").on(t.batch)],
+);
+
 /** Receipt files. The bytes are stored once per SHA-256, however often they are attached. */
 export const expenseFiles = pgTable(
   "expense_files",
