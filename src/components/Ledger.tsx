@@ -10,15 +10,16 @@ import {
 import {
   canByCode,
   canEditJobDept,
-  canEditOtherServices,
   type CurrentUser,
 } from "@/lib/auth";
-import { label, serviceName, codes, services, active } from "@/lib/workspace";
+import { label, serviceName } from "@/lib/workspace";
 import { fmtDate, todayIso } from "@/lib/format";
 import { formOptions } from "@/lib/options";
 import type { Lang } from "@/lib/i18n";
+import { vendorFinder } from "@/lib/vendorServer";
+import { VendorName, VendorTitle } from "./VendorInput";
+import { SupplierBills } from "./SupplierBills";
 import { RecordForm } from "./RecordForm";
-import { JobFormButton } from "./JobForm";
 
 export async function Ledger({
   jobs,
@@ -36,12 +37,10 @@ export async function Ledger({
   const l = (vi: string, en: string) => (lang === "vi" ? vi : en),
     title = (k: string) => label(lang, k),
     opts = (await formOptions(u, lang));
-  const sales = canEditOtherServices(u),
-    finance = canByCode(u, "ACCOUNTING", "FULL"),
+  const find = await vendorFinder(u);
+  const finance = canByCode(u, "ACCOUNTING", "FULL"),
     summary = totals(rows);
   const kinds: Record<string, string[]> = {
-    inquiries: ["inquiry"],
-    quotes: ["quote"],
     invoices: ["invoice"],
     expenses: ["expense"],
     transactions: ["payment", "receipt"],
@@ -56,9 +55,6 @@ export async function Ledger({
     approved: l("Đã duyệt", "Approved"),
     issued: l("Đã phát hành", "Issued"),
     rejected: l("Từ chối", "Rejected"),
-    accepted: l("Đã chấp nhận", "Accepted"),
-    quoted: l("Đã báo giá", "Quoted"),
-    converted: l("Đã tạo việc", "Converted"),
     posted: l("Đã ghi sổ", "Posted"),
     linked: l("Đã liên kết", "Linked"),
   };
@@ -68,8 +64,6 @@ export async function Ledger({
     payment: l("Chi", "Payment"),
     receipt: l("Thu", "Receipt"),
     document: title("documents"),
-    inquiry: title("inquiries"),
-    quote: title("quotes"),
   };
   const due = (r: Entry) =>
     (r.kind === "invoice" && r.state === "issued") ||
@@ -173,35 +167,6 @@ export async function Ledger({
           </table>
         </section>
       )}
-      {page === "inquiries" && sales && (
-        <div className="card">
-          <RecordForm kind="inquiry" caption={add}>
-            <select className="input" required name="customerId">
-              <option value="">{title("customers")}</option>
-              {opts.customers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-            <select className="input" name="service">
-              {codes.map((c) => (
-                <option key={c} value={c}>
-                  {serviceName(c, lang)}
-                </option>
-              ))}
-            </select>
-            <input
-              name="title"
-              className="input"
-              required
-              placeholder={l("Yêu cầu", "Requirements")}
-            />
-            {note(l("Theo dõi", "Follow-up"))}
-            {date}
-          </RecordForm>
-        </div>
-      )}
       {(page === "documents"
         ? ["document"]
         : !finance
@@ -230,16 +195,11 @@ export async function Ledger({
                     </option>
                   ))}
                 </select>
-                <input
-                  name="title"
-                  required
-                  className="input"
-                  placeholder={
-                    kind === "expense"
-                      ? l("Nhà cung cấp / loại chi phí", "Supplier / category")
-                      : l("Số / tên", "Number / title")
-                  }
-                />
+                {kind === "expense" ? (
+                  <VendorTitle vi={lang === "vi"} hint={l("Nhà cung cấp / loại chi phí", "Supplier / category")} />
+                ) : (
+                  <input name="title" required className="input" placeholder={l("Số / tên", "Number / title")} />
+                )}
                 {kind === "document" ? (
                   <input
                     type="url"
@@ -270,14 +230,7 @@ export async function Ledger({
           ))}
         </div>
       )}
-      {page === "documents" &&
-        jobs
-          .filter((j) => j.folderUrl)
-          .map((j) => (
-            <a className="link block" href={j.folderUrl!} key={j.id}>
-              {j.code} · OneDrive ↗
-            </a>
-          ))}
+      {(page === "payable" || page === "transactions") && <SupplierBills u={u} lang={lang} paid={page === "transactions"} />}
       {page !== "profitability" && (
         <section className="card divide-y dark:divide-slate-700">
           {!list.length && (
@@ -285,8 +238,7 @@ export async function Ledger({
           )}
           {list.map((r) => {
             const job = jobs.find((j) => j.id === r.jobId),
-              remaining = balance(r, rows),
-              write = r.kind === "quote" ? sales : finance;
+              remaining = balance(r, rows);
             return (
               <article key={r.id} className="space-y-3 py-4 text-sm">
                 <div className="row">
@@ -302,7 +254,7 @@ export async function Ledger({
                           {r.title} ↗
                         </a>
                       ) : (
-                        r.title
+                        <VendorName name={r.title} id={["expense", "payment"].includes(r.kind) ? find(r.title)?.id : undefined} />
                       )}
                     </strong>{" "}
                     · {names[r.kind]} · {states[r.state]}
@@ -334,23 +286,7 @@ export async function Ledger({
                     </div>
                   )}
                 </div>
-                {r.kind === "inquiry" && r.state === "open" && sales && (
-                  <RecordForm
-                    kind="quote"
-                    id={r.id}
-                    caption={l("Lập báo giá", "Prepare quote")}
-                  >
-                    {amount()}
-                    {note(
-                      l(
-                        "Giá, điều khoản, liên kết hợp đồng",
-                        "Pricing, terms, contract link",
-                      ),
-                    )}
-                    {date}
-                  </RecordForm>
-                )}
-                {r.state === "draft" && write && approver(u) && (
+                {r.state === "draft" && finance && approver(u) && (
                   <div className="flex gap-2">
                     <RecordForm
                       kind="approve"
@@ -363,16 +299,6 @@ export async function Ledger({
                       caption={l("Từ chối", "Reject")}
                     />
                   </div>
-                )}
-                {r.state === "approved" && r.kind === "quote" && sales && (
-                  <RecordForm
-                    kind="accept"
-                    id={r.id}
-                    caption={l(
-                      "Khách đã chấp nhận",
-                      "Record client acceptance",
-                    )}
-                  />
                 )}
                 {r.state === "approved" && r.kind === "invoice" && finance && (
                   <RecordForm
@@ -393,49 +319,6 @@ export async function Ledger({
                     {note(l("Mã giao dịch", "Transaction reference"))}
                   </RecordForm>
                 )}
-                {r.state === "accepted" &&
-                  codes
-                    .filter(
-                      (c) =>
-                        c === r.service && canByCode(u, services[c], "FULL"),
-                    )
-                    .map((c) => {
-                      const masters =
-                        c === "AGY"
-                          ? [undefined]
-                          : jobs.filter(
-                              (j) =>
-                                j.service === "AGY" &&
-                                active(j) &&
-                                j.customerId === r.customerId,
-                            );
-                      return masters.length ? (
-                        masters.map((m) => (
-                          <JobFormButton
-                            key={m?.id || c}
-                            {...opts}
-                            lang={lang}
-                            master={m}
-                            service={c}
-                            source={{
-                              id: r.id,
-                              service: c,
-                              title: r.title,
-                              customerId: r.customerId!,
-                            }}
-                            job={null}
-                            label={"+ " + (m?.code || "") + " · " + c}
-                          />
-                        ))
-                      ) : (
-                        <Link className="link" key={c} href="/jobs">
-                          {l(
-                            "Tạo AGY cho khách hàng trước",
-                            "Create a client AGY first",
-                          )}
-                        </Link>
-                      );
-                    })}
               </article>
             );
           })}

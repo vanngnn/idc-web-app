@@ -41,15 +41,21 @@ export const financePages = [
 export const titles: Record<string, [string, string]> = {
   dashboard: ["Tổng quan", "Overview"],
   notifications: ["Thông báo", "Notifications"],
-  clients: ["Quản lý khách hàng", "Client Management"],
+  clients: ["Đối tác", "Partners"],
+  owners: ["Chủ tàu", "Ship owners"],
+  vendors: ["Nhà cung cấp", "Suppliers"],
   customers: ["Khách hàng", "Clients"],
-  inquiries: ["Yêu cầu dịch vụ", "Inquiries"],
-  quotes: ["Báo giá & Hợp đồng", "Quotations & Contracts"],
   operations: ["Quản lý nghiệp vụ", "Operations"],
   jobs: ["Tất cả hồ sơ", "All Jobs"],
   services: ["Dịch vụ", "Services"],
   schedule: ["Lịch nghiệp vụ", "Operations Schedule"],
   documents: ["Tài liệu", "Documents"],
+  stock: ["Kho & Vật tư", "Stock & Materials"],
+  inventory: ["Tồn kho", "Stock on hand"],
+  "inventory/transactions": ["Nhập / Xuất / Chuyển", "In / Out / Transfer"],
+  "inventory/schedule": ["Lịch cấp vật tư", "Material schedule"],
+  "inventory/counts": ["Kiểm kê", "Stock counts"],
+  "inventory/materials": ["Danh mục vật tư", "Material catalogue"],
   taskGroup: ["Quản lý nhiệm vụ", "Task Management"],
   tasks: ["Tất cả nhiệm vụ", "All Tasks"],
   "my-tasks": ["Nhiệm vụ của tôi", "My Tasks"],
@@ -95,6 +101,10 @@ export const details: Record<string, [string, string, string, string?][]> = {
     ["coord", "Điều phối", "Coordination"],
   ],
   CC: [
+    ["agent", "Agent", "Agent"],
+    ["flag", "Cờ tàu", "Flag"],
+    ["terminal", "Cầu cảng", "Terminal"],
+    ["letter", "Công văn", "Official letter"],
     ["on", "Lên tàu (số người)", "Crew on", "number"],
     ["off", "Rời tàu (số người)", "Crew off", "number"],
     ["date", "Ngày thay thuyền viên", "Crew change date", "date"],
@@ -102,6 +112,7 @@ export const details: Record<string, [string, string, string, string?][]> = {
     ["papers", "Giấy tờ", "Documentation"],
   ],
   DN: [
+    ["terminal", "Cầu cảng / phao", "Terminal / buoy"],
     ["material", "Loại vật liệu", "Material type"],
     ["quantity", "Khối lượng", "Quantity"],
     ["supplier", "Nhà cung cấp", "Supplier"],
@@ -144,4 +155,74 @@ export function agencyCreatedAt(j: { createdAt: Date; instructions: string | nul
   const at = detailValues(j.instructions).agencyAt;
   const d = at ? new Date(at) : null;
   return d && !Number.isNaN(d.getTime()) ? d : j.createdAt;
+}
+
+/** One line of a dunnage (DN) material list or a spare parts (SPP) list. */
+export type Item = { /** links deliveries to the line, so it survives renaming */ id: string; name: string; type: string; quantity: string; unit: string; supplier: string };
+export type ItemService = "DN" | "SPP";
+export const hasItems = (service: string | null | undefined): service is ItemService =>
+  service === "DN" || service === "SPP";
+/** Plain detail fields that hold a summary of the list, for tables and older records. */
+const ITEM_FIELDS: Record<ItemService, Record<Exclude<keyof Item, "unit" | "id">, string>> = {
+  DN: { name: "material", type: "", quantity: "quantity", supplier: "supplier" },
+  SPP: { name: "parts", type: "partType", quantity: "quantity", supplier: "vendor" },
+};
+/** Detail fields replaced by the list on the job page. */
+export const itemFields = (service: ItemService) => Object.values(ITEM_FIELDS[service]).filter(Boolean);
+export const ITEM_UNITS: Record<ItemService, string[]> = {
+  DN: ["m³", "tấn", "kg", "tấm", "cây", "cái", "bộ", "bó", "cuộn", "kiện"],
+  SPP: ["cái", "bộ", "cặp", "hộp", "kiện", "cuộn", "mét", "kg", "lít"],
+};
+
+/** List lines from JSON, trimmed, without blank lines. */
+export function readItems(json: string | null | undefined): Item[] {
+  if (!json) return [];
+  try {
+    const list: unknown = JSON.parse(json);
+    if (!Array.isArray(list)) return [];
+    const text = (v: unknown) => (typeof v === "string" ? v.trim().slice(0, 200) : "");
+    const used = new Set(list.map((x) => text(x?.id)));
+    const spare = () => {
+      let n = 0;
+      while (used.has("i" + n)) n++;
+      used.add("i" + n);
+      return "i" + n;
+    };
+    return list
+      .slice(0, 100)
+      .map((x) => ({
+        id: text(x?.id),
+        name: text(x?.name),
+        type: text(x?.type),
+        quantity: text(x?.quantity),
+        unit: text(x?.unit),
+        supplier: text(x?.supplier),
+      }))
+      .filter((x) => x.name || x.type || x.quantity || x.supplier)
+      // lists saved before lines had ids
+      .map((x) => ({ ...x, id: x.id || spare() }));
+  } catch {
+    return [];
+  }
+}
+
+/** A record's list; records saved before the list existed have a single line. */
+export function itemsOf(service: ItemService, v: Record<string, string>): Item[] {
+  const items = readItems(v.items);
+  if (items.length) return items;
+  const f = ITEM_FIELDS[service];
+  const one = { id: "i0", name: v[f.name] || "", type: v[f.type] || "", quantity: v[f.quantity] || "", unit: "", supplier: v[f.supplier] || "" };
+  return one.name || one.type || one.quantity || one.supplier ? [one] : [];
+}
+
+/** The list condensed into the plain detail fields shown in tables. */
+export function itemSummary(service: ItemService, items: Item[]): Record<string, string> {
+  const f = ITEM_FIELDS[service];
+  const join = (xs: string[]) => [...new Set(xs.filter(Boolean))].join(", ");
+  return {
+    [f.name]: join(items.map((x) => x.name)),
+    ...(f.type ? { [f.type]: join(items.map((x) => x.type)) } : {}),
+    [f.quantity]: items.map((x) => (x.quantity ? `${x.quantity} ${x.unit}`.trim() : "")).filter(Boolean).join(", "),
+    [f.supplier]: join(items.map((x) => x.supplier)),
+  };
 }

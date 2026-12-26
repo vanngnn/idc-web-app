@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { Paperclip } from "lucide-react";
-import { db, t } from "@/db";
+import { ChevronRight, Paperclip } from "lucide-react";
+import { db, t, first } from "@/db";
 import { eq, inArray } from "drizzle-orm";
-import type { CurrentUser } from "@/lib/auth";
+import { canByCode, type CurrentUser } from "@/lib/auth";
+import { balanceOf, tripAccountName } from "@/lib/agy";
 import type { Lang } from "@/lib/i18n";
 import type { Job } from "@/lib/portfolio";
 import { financeAccess } from "@/lib/portfolio";
@@ -36,7 +37,8 @@ export async function JobFinance({
   const vi = lang === "vi";
   const l = (a: string, b: string) => (vi ? a : b);
   const master = j.masterId ? all.find((x) => x.id === j.masterId) : j;
-  if (!master) return null;
+  if (!master)
+    return j.service === "CC" ? <p className="card muted">{l("Cần quyền xem hồ sơ AGY gốc để mở phần tài chính.", "You need access to the master AGY job to see its finances.")}</p> : null;
   const fin = (await jobFinance(master, all));
   const finance = seesAllFinance(u);
 
@@ -63,7 +65,30 @@ export async function JobFinance({
         ...(financeAccess(u) ? [["invoices", l("Hóa đơn & thanh toán", "Invoices & payments")]] : []),
       ]
     : [["expenses", l("Chi phí của tôi cho hồ sơ này", "My expenses for this job")]];
-  const ft = tabs.some(([k]) => k === sp.ft) ? sp.ft! : tabs[0][0];
+  // A crew change opens on a list of its finance sections instead of a second row of tabs.
+  const menu: string[][] | null =
+    j.service === "CC"
+      ? [
+          ["expenses", finance ? l("Chi phí", "Expenses") : tabs[0][1]],
+          ...(finance
+            ? [
+                ["reimburse", l("Hoàn ứng nhân viên", "Staff reimbursements")],
+                ["vendor", l("Chi phí nhà cung cấp", "Vendor costs")],
+              ]
+            : []),
+          ...(canByCode(u, "AGENCY", "VIEW") ? [["trip", "Trip Account"]] : []),
+          ...(finance && financeAccess(u)
+            ? [
+                ["invoice", l("Hóa đơn", "Invoice")],
+                ["payments", l("Thanh toán", "Payments")],
+              ]
+            : []),
+        ]
+      : null;
+  const ft = menu
+    ? menu.some(([k]) => k === sp.ft) ? sp.ft! : "menu"
+    : tabs.some(([k]) => k === sp.ft) ? sp.ft! : tabs[0][0];
+  const call = ft === "trip" ? await first(db.select().from(t.agencyCalls).where(eq(t.agencyCalls.ref, master.code))) : undefined;
   const href = (patch: Record<string, string>) => {
     const p = new URLSearchParams({ tab: "finance", ...(sp.svc ? { svc: sp.svc } : {}), ...(sp.ft ? { ft: sp.ft } : {}), ...patch });
     return "?" + p.toString();
@@ -106,13 +131,88 @@ export async function JobFinance({
         <ExpenseButton lang={lang} data={(await expenseFormData(u, lang))} defaultTargets={[j.masterId ? `${master.id}:${j.id}` : scope !== "all" && scope !== "general" ? `${master.id}:${scope}` : master.id]} />
       </div>
 
-      <nav className="flex flex-wrap gap-1 border-b border-slate-200 dark:border-slate-700">
+      {menu && ft !== "menu" && (
+        <div className="text-sm">
+          <Link className="link" href="?tab=finance">{l("Tài chính", "Finance")}</Link>
+          <span className="mx-1 text-slate-400">/</span>
+          <span className="font-semibold">{menu.find(([k]) => k === ft)?.[1]}</span>
+        </div>
+      )}
+      {!menu && <nav className="flex flex-wrap gap-1 border-b border-slate-200 dark:border-slate-700">
         {tabs.map(([k, name]) => (
           <Link key={k} href={href({ ft: k })} className={`border-b-2 px-3 py-2 text-sm ${ft === k ? "border-sky-500 font-semibold text-sky-600" : "border-transparent text-slate-600 dark:text-slate-300"}`}>
             {name}
           </Link>
         ))}
-      </nav>
+      </nav>}
+
+      {menu && ft === "menu" && (
+        <ul className="card divide-y divide-slate-100 !p-0 dark:divide-slate-800">
+          {menu.map(([k, name]) => (
+            <li key={k}>
+              <Link href={href({ ft: k })} className="flex items-center justify-between px-5 py-4 text-sm hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                {name}
+                <ChevronRight size={16} className="text-slate-400" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {ft === "vendor" && (
+        <div className="card !p-0">
+          <ExpenseTable
+            rows={expRows.filter((e) => e.paidBy === "SUPPLIER")}
+            vi={vi}
+            shareOf={shareLine}
+            empty={l("Chưa có chi phí nhà cung cấp nào", "No vendor costs yet")}
+          />
+        </div>
+      )}
+
+      {ft === "trip" && (
+        <div className="card space-y-3 text-sm">
+          <p className="muted">
+            {l(`Trip Account thuộc hồ sơ AGY gốc ${master.code}, dùng chung cho cả tàu.`, `The Trip Account belongs to the master AGY ${master.code} and covers the whole call.`)}
+          </p>
+          {call && (
+            <dl className="grid gap-4 sm:grid-cols-3">
+              {[
+                ["Trip Account", call.tripAccount],
+                [l("Đã nhận", "Received"), (call.advanceAmount ?? 0) + (call.payment1Amount ?? 0) + (call.payment2Amount ?? 0)],
+                [l("Còn lại", "Balance"), balanceOf(call)],
+              ].map(([k, v]) => (
+                <div key={k}>
+                  <dt className="muted">{k}</dt>
+                  <dd className="font-semibold tabular-nums">
+                    {v === null ? l("Chưa có TA", "No Trip Account yet") : `${Number(v).toLocaleString("vi-VN")} ${call.currency}`}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          <div className="flex flex-wrap gap-4">
+            {call?.tripAccountPdf && (
+              <a className="link" href={"/api/trip-accounts/" + call.id} target="_blank" rel="noreferrer">📄 {tripAccountName(call)}</a>
+            )}
+            {call ? (
+              <Link className="link" href={`/agy?year=${call.year}&q=${encodeURIComponent(master.code)}`}>{l("Mở trong danh sách AGY", "Open in the AGY list")} ↗</Link>
+            ) : (
+              <span>{l("Hồ sơ AGY này chưa có trong danh sách AGY.", "This AGY job is not in the AGY list yet.")}</span>
+            )}
+          </div>
+        </div>
+      )}
+
+      {(ft === "invoice" || ft === "payments") && (
+        <Ledger
+          jobs={[j]}
+          rows={(await db.select().from(t.records)).filter((r) => r.jobId === j.id)}
+          lang={lang}
+          u={u}
+          page={ft === "invoice" ? "invoices" : "transactions"}
+        />
+      )}
 
       {ft === "overview" && (
         <>

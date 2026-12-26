@@ -5,9 +5,6 @@ import { useState } from "react";
 import {
   LayoutDashboard,
   Bell,
-  Users,
-  Inbox,
-  FileSignature,
   BriefcaseBusiness,
   Layers,
   Anchor,
@@ -44,6 +41,10 @@ import {
   HandCoins,
   Banknote,
   ClipboardCheck,
+  ClipboardList,
+  Warehouse,
+  Building2,
+  Store,
   type LucideIcon,
 } from "lucide-react";
 import { Prefs } from "./Prefs";
@@ -53,9 +54,9 @@ import type { Lang } from "@/lib/i18n";
 const icons: Record<string, LucideIcon> = {
   dashboard: LayoutDashboard,
   notifications: Bell,
-  customers: Users,
-  inquiries: Inbox,
-  quotes: FileSignature,
+  customers: Building2,
+  owners: Ship,
+  vendors: Store,
   jobs: BriefcaseBusiness,
   services: Layers,
   agy: Anchor,
@@ -64,6 +65,11 @@ const icons: Record<string, LucideIcon> = {
   SPP: Wrench,
   schedule: CalendarDays,
   documents: Folder,
+  inventory: Warehouse,
+  "inventory/transactions": ArrowLeftRight,
+  "inventory/schedule": CalendarDays,
+  "inventory/counts": ClipboardList,
+  "inventory/materials": Layers,
   tasks: CheckSquare,
   "my-tasks": ListChecks,
   board: Columns3,
@@ -107,10 +113,13 @@ export function Shell({
   finance,
   allowed,
   count,
+  stock = false,
   approver = false,
   approvals = 0,
   children,
 }: {
+  /** can see Kho & Vật tư */
+  stock?: boolean;
   approver?: boolean;
   approvals?: number;
   lang: Lang;
@@ -196,7 +205,7 @@ export function Shell({
         />
       )}
       <aside
-        className={`fixed inset-y-0 z-40 flex h-dvh w-[264px] shrink-0 flex-col bg-[#10263e] px-3 py-4 text-white lg:sticky lg:top-0 ${mobile ? "" : "-translate-x-full"} ${hidden ? "lg:hidden" : "lg:translate-x-0"}`}
+        className={`print:hidden fixed inset-y-0 z-40 flex h-dvh w-[264px] shrink-0 flex-col bg-[#10263e] px-3 py-4 text-white lg:sticky lg:top-0 ${mobile ? "" : "-translate-x-full"} ${hidden ? "lg:hidden" : "lg:translate-x-0"}`}
       >
         <div className="mb-4 flex items-center gap-2 px-1">
           <span className="rounded-lg bg-white p-2 text-sm font-black text-[#10263e]">
@@ -234,8 +243,21 @@ export function Shell({
         <nav className="min-h-0 flex-1 overflow-y-auto pb-3 [scrollbar-width:thin]">
           {link("dashboard")}
           {link("notifications")}
-          {clients && group("clients", ["customers", "inquiries", "quotes"])}
           {group("operations", ["jobs", "services", "schedule", "documents"])}
+          {(clients || allowed.includes("AGY")) &&
+            group("clients", [
+              ...(clients ? ["customers"] : []),
+              ...(allowed.includes("AGY") ? ["owners"] : []),
+              ...(clients ? ["vendors"] : []),
+            ])}
+          {stock &&
+            group("stock", [
+              "inventory",
+              "inventory/transactions",
+              "inventory/schedule",
+              "inventory/counts",
+              "inventory/materials",
+            ])}
           {group("taskGroup", ["tasks", "my-tasks", "board", "calendar"])}
           {group("team", ["allocation", "workload", "employees"])}
           {finance &&
@@ -289,7 +311,7 @@ export function Shell({
       </aside>
       <main className="mx-auto min-w-0 max-w-[1600px] flex-1 p-4 md:p-7">
         <button
-          className={`btn mb-3 ${hidden ? "" : "lg:hidden"}`}
+          className={`btn mb-3 print:hidden ${hidden ? "" : "lg:hidden"}`}
           aria-label="Menu"
           onClick={() => {
             hide(false);

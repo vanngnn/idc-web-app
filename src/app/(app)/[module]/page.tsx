@@ -41,11 +41,9 @@ export default async function Page({
     { lang, t: tr } = await getT(),
     vi = lang === "vi",
     name = (key: string) => label(lang, key);
-  const sales = ["quotes", "inquiries"].includes(k),
-    finance = financePages.includes(k),
+  const finance = financePages.includes(k),
     clients = canViewOtherServices(u);
   if (
-    (sales && !clients) ||
     (finance && !financeAccess(u)) ||
     (![
       "services",
@@ -59,7 +57,6 @@ export default async function Page({
       "schedule",
       "documents",
     ].includes(k) &&
-      !sales &&
       !finance)
   )
     notFound();
@@ -168,7 +165,7 @@ export default async function Page({
           <button className="btn">{tr("c.filter")}</button>
         </form>
       )}
-      {(finance || sales || k === "documents") && (
+      {(finance || k === "documents") && (
         <Ledger
           jobs={jobs}
           rows={
@@ -285,10 +282,8 @@ export default async function Page({
             .filter(
               (r) =>
                 match(r.title, r.note) &&
-                (r.kind === "document" ||
-                  (["quote", "inquiry"].includes(r.kind)
-                    ? clients
-                    : financeAccess(u))),
+                !["quote", "inquiry"].includes(r.kind) &&
+                (r.kind === "document" || financeAccess(u)),
             )
             .map((r) => (
               <Link
@@ -298,8 +293,6 @@ export default async function Page({
                   (
                     {
                       document: "/documents",
-                      quote: "/quotes",
-                      inquiry: "/inquiries",
                     } as Record<string, string>
                   )[r.kind] || "/finance"
                 }

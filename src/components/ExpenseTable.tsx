@@ -63,7 +63,7 @@ export function ExpenseTable({
                 <td>
                   {e.title}
                   <div className="flex items-center gap-2 text-xs text-slate-500">
-                    {categoryName(e.category, vi)}
+                    {[categoryName(e.category, vi), e.merchant].filter(Boolean).join(" · ")}
                     {e.files > 0 && (
                       <span className="flex items-center gap-0.5"><Paperclip size={11} />{e.files}</span>
                     )}

@@ -6,6 +6,12 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev"],
       "port": 3000
+    },
+    {
+      "name": "idc-share",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["next", "start", "-H", "127.0.0.1", "-p", "3001"],
+      "port": 3001
     }
   ]
 }

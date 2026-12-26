@@ -8,6 +8,7 @@ import type { Lang } from "@/lib/i18n";
 import { CATEGORY_GROUPS, PAID_BY, equalSplit, vnd } from "@/lib/finance";
 import type { ExpenseEdit, ExpenseFormData } from "@/lib/expenseOptions";
 import { saveExpense } from "@/actions/finance";
+import { VendorInput } from "./VendorInput";
 import { Modal } from "./Modal";
 
 /**
@@ -40,6 +41,7 @@ export function ExpenseForm({
   const [employee, setEmployee] = useState(expense?.employeeId ?? data.me.id);
   const [overhead, setOverhead] = useState(expense?.overhead ?? false);
   const [targets, setTargets] = useState<string[]>(expense?.targets ?? defaultTargets);
+  const [merchant, setMerchant] = useState(expense?.merchant ?? "");
   const [q, setQ] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [removed, setRemoved] = useState<string[]>([]);
@@ -140,7 +142,7 @@ export function ExpenseForm({
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="label" htmlFor="ex-merchant">{l("Nhà cung cấp / Đơn vị bán", "Supplier / merchant")}</label>
-                <input id="ex-merchant" name="merchant" defaultValue={expense?.merchant ?? ""} className="input" />
+                <VendorInput l={l} id="ex-merchant" name="merchant" value={merchant} onChange={setMerchant} className="input" />
               </div>
               <div>
                 <label className="label" htmlFor="ex-inv">{l("Số hóa đơn", "Invoice no.")}</label>

@@ -4,11 +4,18 @@ import { useEffect } from "react";
 
 export function Modal({
   title,
+  subtitle,
+  icon,
+  hideClose,
   onClose,
   children,
   wide,
 }: {
   title: string;
+  subtitle?: string;
+  icon?: React.ReactNode;
+  /** for forms that have their own Cancel button */
+  hideClose?: boolean;
   onClose: () => void;
   children: React.ReactNode;
   wide?: boolean;
@@ -32,7 +39,14 @@ export function Modal({
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold">{title}</h2>
+          <div className="flex items-center gap-2">
+            {icon}
+            <div>
+            <h2 className="text-lg font-semibold">{title}</h2>
+            {subtitle && <p className="muted">{subtitle}</p>}
+            </div>
+          </div>
+          {!hideClose && (
           <button
             type="button"
             aria-label="Đóng"
@@ -41,6 +55,7 @@ export function Modal({
           >
             ✕
           </button>
+          )}
         </div>
         {children}
       </div>

@@ -1,5 +1,4 @@
-import { cookies, headers } from "next/headers";
-import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
 import {
   requireUser,
   isAdmin,
@@ -8,21 +7,22 @@ import {
 } from "@/lib/auth";
 import { getT } from "@/lib/i18n-server";
 import { financeAccess } from "@/lib/portfolio";
+import { PasswordGate } from "@/components/PasswordGate";
 import { Shell } from "@/components/Shell";
 import { codes, services } from "@/lib/workspace";
 import { loadVisibleTasks } from "@/lib/taskQueries";
 import { addDaysIso, todayIso } from "@/lib/format";
+import { canViewStock } from "@/lib/stockServer";
 import { canApproveFinance } from "@/lib/financeServer";
 import { db, t as tables } from "@/db";
 import { eq } from "drizzle-orm";
+import SettingsPage from "./settings/page";
 export default async function AppLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
   const user = await requireUser();
-  const path = (await headers()).get("x-pathname") ?? "";
-  if (user.mustChangePassword && path !== "/settings") redirect("/settings");
 
   const { t, lang } = await getT();
   const theme = (await cookies()).get("theme")?.value ?? "system";
@@ -41,6 +41,7 @@ export default async function AppLayout({
       admin={isAdmin(user)}
       clients={canViewOtherServices(user)}
       finance={financeAccess(user)}
+      stock={canViewStock(user)}
       allowed={codes.filter((k) => canByCode(user, services[k], "VIEW"))}
       role={t(`role.${user.role}`)}
       count={
@@ -54,7 +55,7 @@ export default async function AppLayout({
           : 0
       }
     >
-      {children}
+      {user.mustChangePassword ? <PasswordGate form={<SettingsPage />}>{children}</PasswordGate> : children}
     </Shell>
   );
 }

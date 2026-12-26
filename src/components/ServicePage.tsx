@@ -9,6 +9,9 @@ import { loadVisibleTasks } from "@/lib/taskQueries";
 import {
   active,
   detailValues,
+  itemsOf,
+  type Item,
+  type ItemService,
   label,
   serviceHref,
   serviceName,
@@ -48,7 +51,7 @@ type Config = {
   columns: Column[];
   filters: FilterDef[];
   /** value of a filter key for a job (used by text/month/select filters) */
-  value: (key: string, j: Job, v: Record<string, string>) => string | null | undefined;
+  value: (key: string, j: Job, v: Record<string, string>) => string | string[] | null | undefined;
 };
 
 const ref: Column = {
@@ -102,8 +105,11 @@ const userOpts = (jobs: Job[], c: Ctx) =>
   [...new Set(jobs.map((j) => j.assigneeId).filter((x): x is string => !!x))]
     .map((id) => ({ id, name: c.user(id) }))
     .sort((a, b) => a.name.localeCompare(b.name));
-const distinct = (key: string) => (jobs: Job[]) =>
-  [...new Set(jobs.map((j) => detailValues(j.instructions)[key]?.trim()).filter((x): x is string => !!x))]
+/** Values of one column across every line of the DN / SPP item lists. */
+const itemValues = (service: ItemService, key: keyof Item, v: Record<string, string>) =>
+  itemsOf(service, v).map((x) => x[key]).filter(Boolean);
+const itemOpts = (service: ItemService, key: keyof Item) => (jobs: Job[]) =>
+  [...new Set(jobs.flatMap((j) => itemValues(service, key, detailValues(j.instructions))))]
     .sort((a, b) => a.localeCompare(b))
     .map((x) => ({ id: x, name: x }));
 
@@ -213,12 +219,19 @@ const CONFIG: Record<Service, Config> = {
       common.year,
       common.master,
       common.client,
-      { key: "material", kind: "select", label: ["Loại vật liệu", "Material type"], options: distinct("material") },
-      { key: "supplier", kind: "select", label: ["Nhà cung cấp", "Supplier"], options: distinct("supplier") },
+      { key: "material", kind: "select", label: ["Loại vật liệu", "Material type"], options: itemOpts("DN", "name") },
+      { key: "supplier", kind: "select", label: ["Nhà cung cấp", "Supplier"], options: itemOpts("DN", "supplier") },
       { key: "delivery", kind: "month", label: ["Tháng giao", "Delivery month"] },
       { key: "person", kind: "select", label: ["Phụ trách", "Assignee"], options: userOpts },
     ],
-    value: (key, j, v) => (["material", "supplier", "delivery"].includes(key) ? v[key] : baseValue(key, j)),
+    value: (key, j, v) => 
+      key === "material"
+        ? itemValues("DN", "name", v)
+        : key === "supplier"
+          ? itemValues("DN", "supplier", v)
+          : key === "delivery"
+            ? v.delivery
+            : baseValue(key, j),
   },
   SPP: {
     subtitle: ["Quản lý hồ sơ phụ tùng", "Manage spare parts records"],
@@ -239,12 +252,19 @@ const CONFIG: Record<Service, Config> = {
       common.year,
       common.master,
       common.client,
-      { key: "partType", kind: "select", label: ["Loại phụ tùng", "Part type"], options: distinct("partType") },
-      { key: "vendor", kind: "select", label: ["Nhà cung cấp", "Supplier"], options: distinct("vendor") },
+      { key: "partType", kind: "select", label: ["Loại phụ tùng", "Part type"], options: itemOpts("SPP", "type") },
+      { key: "vendor", kind: "select", label: ["Nhà cung cấp", "Supplier"], options: itemOpts("SPP", "supplier") },
       { key: "delivery", kind: "month", label: ["Tháng giao", "Delivery month"] },
       { key: "person", kind: "select", label: ["Phụ trách", "Assignee"], options: userOpts },
     ],
-    value: (key, j, v) => (["partType", "vendor", "delivery"].includes(key) ? v[key] : baseValue(key, j)),
+    value: (key, j, v) => 
+      key === "partType"
+        ? itemValues("SPP", "type", v)
+        : key === "vendor"
+          ? itemValues("SPP", "supplier", v)
+          : key === "delivery"
+            ? v.delivery
+            : baseValue(key, j),
   },
 };
 
@@ -297,7 +317,12 @@ export async function ServicePage({ service, sp }: { service: Service; sp: Servi
         if (want === "active" ? !active(j) : j.status !== want) return false;
         continue;
       }
-      const have = String(cfg.value(f.key, j, v) ?? "");
+      const value = cfg.value(f.key, j, v);
+      if (Array.isArray(value)) {
+        if (!value.includes(want)) return false;
+        continue;
+      }
+      const have = String(value ?? "");
       if (f.kind === "text" && !have.toLowerCase().includes(want.toLowerCase())) return false;
       if (f.kind === "month" && !have.startsWith(want)) return false;
       if (f.kind === "select" && have !== want) return false;

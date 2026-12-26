@@ -8,16 +8,20 @@ import { audit, diff } from "@/lib/audit";
 import { str } from "@/lib/format";
 import { nextJobCode, workingYear, yearOfCode } from "@/lib/numbering";
 import { getT } from "@/lib/i18n-server";
+import { crewCount } from "@/lib/crew";
 import {
   detailValues,
   details,
+  hasItems,
+  itemSummary,
+  readItems,
   services,
   active,
   codes,
   type Service,
 } from "@/lib/workspace";
 
-export type ActionResult = { ok?: boolean; error?: string; id?: string };
+export type ActionResult = { ok?: boolean; error?: string; id?: string; code?: string };
 export async function saveJob(
   _prev: ActionResult | undefined,
   fd: FormData,
@@ -119,9 +123,13 @@ export async function saveJob(
         // linked services take their master's year; masters continue from the latest reference
         const year = (master && yearOfCode(master.code)) || (await workingYear(service)),
           code = old?.code ?? (await nextJobCode(service, year));
-        const folderUrl = field("folderUrl");
-        if (folderUrl && !/^https?:\/\//i.test(folderUrl))
-          return { error: "https://…" };
+        // Dunnage and spare parts: the item list, plus a summary of it in the plain detail fields
+        const items = hasItems(service) ? readItems(field("items")) : [];
+        if (items.some((x) => !x.name)) return { error: tr("job.itemName") };
+        // Crew change: the number of people can't be lower than the crew already listed
+        const saved = old ? detailValues(old.instructions) : {};
+        const crew = (kind: "crewOn" | "crewOff", key: "on" | "off") =>
+          saved[kind] ? { [key]: String(crewCount(kind, { ...saved, [key]: field(key) || "" })) } : {};
         const values = {
           code,
           title,
@@ -135,7 +143,6 @@ export async function saveJob(
           eta: field("eta") ?? (!old && master ? master.eta : null),
           etd: field("etd") ?? (!old && master ? master.etd : null),
           assigneeId: field("assigneeId"),
-          folderUrl,
           note: field("note"),
           instructions: JSON.stringify({
             // keep bookkeeping keys such as "requested" that the form doesn't edit
@@ -145,6 +152,12 @@ export async function saveJob(
                 (key) => [key, field(key) || ""],
               ),
             ),
+            ...(service === "CC" ? { ...crew("crewOn", "on"), ...crew("crewOff", "off") } : {}),
+            ...(!hasItems(service)
+              ? {}
+              : fd.has("items")
+                ? { ...itemSummary(service, items), items: JSON.stringify(items) }
+                : { items: "" }),
           }),
         };
         if (values.eta && values.etd && values.eta > values.etd)
@@ -198,9 +211,12 @@ export async function saveJob(
                       : code,
                     row.id,
                   ));
-        return { ok: true, id: row.id };
+        return { ok: true, id: row.id, code: row.code };
       }
     );
-  revalidatePath("/", "layout");
+  // Converting a quotation to a CC, DN or SPP record removes the button that opened the form, and
+  // with it the confirmation. That form refreshes the page itself once it is closed.
+  const confirming = "ok" in result && result.ok && !!field("quoteId") && ["CC", "DN", "SPP"].includes(field("service") ?? "");
+  if (!confirming) revalidatePath("/", "layout");
   return result;
 }

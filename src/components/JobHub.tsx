@@ -22,6 +22,9 @@ import {
   services,
   active,
   hasAgency,
+  hasItems,
+  itemFields,
+  itemsOf,
 } from "@/lib/workspace";
 import { Ledger } from "./Ledger";
 import { AssignClient } from "./AssignClient";
@@ -29,11 +32,17 @@ import { AddAgencyButton } from "./AddAgency";
 import { RecordStamp } from "./RecordStamp";
 import { JobFinance } from "./JobFinance";
 import { JobDocuments } from "./JobDocuments";
+import { CREW_TABS, DUNNAGE_TABS, ServiceHeader } from "./ServiceHeader";
+import { DunnagePanel } from "./DunnagePanel";
+import { boatStock } from "@/lib/stockServer";
+import { deliveriesOf, fulfilment, materialsOf, sortDeliveries } from "@/lib/dunnage";
+import { CrewChangePanel } from "./CrewChangePanel";
+import { crewLines } from "@/lib/crew";
 export async function JobHub({
   u,
   lang,
   j,
-  tab = "dashboard",
+  tab: asked = "dashboard",
   sp = {},
 }: {
   u: CurrentUser;
@@ -42,6 +51,10 @@ export async function JobHub({
   tab?: string;
   sp?: Record<string, string | undefined>;
 }) {
+  const cc = j.service === "CC",
+    dn = j.service === "DN",
+    ownTabs = cc ? CREW_TABS : dn ? DUNNAGE_TABS : null,
+    tab = !ownTabs || ["tasks", "activity"].includes(asked) || ownTabs.some(([k]) => k === asked) ? asked : ownTabs[0][0];
   const vi = lang === "vi",
     tr = translator(lang),
     [opts, all, visible, records, calls, codePreviews] = await Promise.all([
@@ -61,6 +74,8 @@ export async function JobHub({
     ids = family.map((x) => x.id),
     edit = canEditJobDept(u, j.departmentId);
   const values = detailValues(j.instructions);
+  const listed = hasItems(j.service) ? j.service : null,
+    items = listed ? itemsOf(listed, values) : [];
   const previews = new Map(codePreviews);
   const tasks = visible
       .filter((x) => x.jobId && ids.includes(x.jobId))
@@ -92,8 +107,69 @@ export async function JobHub({
   ];
   const call = calls.find((c) => c.ref === j.code);
   if (call) historyIds.push(call.id);
+  const vehicles = cc
+    ? [...new Set(all.filter((x) => x.service === "CC").flatMap((x) => crewLines("trips", detailValues(x.instructions)).map((c) => c.f.vehicle)))].filter(Boolean).sort()
+    : [];
+  const l = (a: string, b: string) => (vi ? a : b);
+  const crewFacts = (): [string, React.ReactNode][] => [
+    [l("Người phụ trách", "PIC"), owner(j.assigneeId)],
+    ["Agent", values.agent],
+    [l("Cờ tàu", "Flag"), values.flag],
+    [l("Cảng", "Port"), j.port],
+    [l("Cầu cảng", "Terminal"), values.terminal],
+    [l("Công văn", "Official letter"), values.letter],
+    ["ETA", fmtDate(j.eta)],
+    ["ETD", fmtDate(j.etd)],
+    [l("Ngày thay thuyền viên", "Crew change date"), fmtDate(values.date)],
+  ];
+  const delivered = dn ? sortDeliveries(deliveriesOf(values)).filter((x) => x.status === "done") : [];
+  const dunnageFacts = (): [string, React.ReactNode][] => [
+    [l("Cầu cảng / phao", "Terminal / buoy"), values.terminal || delivered.at(-1)?.buoy],
+    [l("Ngày cấp đầu tiên", "First delivery"), fmtDate(delivered[0]?.date)],
+    [l("Số đợt đã cấp", "Deliveries made"), String(delivered.length)],
+    [l("Người phụ trách", "PIC"), owner(j.assigneeId)],
+    [l("Ngày dự kiến giao", "Planned delivery"), fmtDate(values.delivery)],
+    [l("Hạn hoàn thành", "Due date"), fmtDate(j.etd)],
+  ];
+  const supply = {
+    none: ["Chưa cấp", "Not started", "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300"],
+    partial: ["Đang cấp", "In progress", "bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-300"],
+    full: ["Đã cấp đủ", "Fully delivered", "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"],
+  }[dn ? fulfilment(materialsOf(values)).state : "none"];
+  const editButton = edit && (
+    <JobFormButton
+      {...opts}
+      lang={lang}
+      job={j}
+      master={parent}
+      label={tr("c.edit")}
+    />
+  );
   return (
     <div className="stack">
+      {ownTabs && (
+        <ServiceHeader
+          lang={lang}
+          j={j}
+          parent={parent}
+          client={client}
+          facts={cc ? crewFacts() : dunnageFacts()}
+          notes={[values.extra, j.note, ...(cc ? [values.transfer, values.papers] : [values.purchase])].filter(Boolean).join("\n")}
+          badge={dn && items.length > 0 && <span className={`pill ${supply[2]}`}>{vi ? supply[0] : supply[1]}</span>}
+          tabs={ownTabs}
+          tab={tab}
+          tasks={`${done}/${tasks.length}`}
+          editButton={editButton}
+        />
+      )}
+      {dn && (tab === "materials" || tab === "deliveries") && (
+        <DunnagePanel lang={lang} jobId={j.id} tab={tab} values={values} canEdit={edit} catalogue={await boatStock()} />
+      )}
+      {(tab === "crew" || tab === "flights" || tab === "transport" || tab === "hotel") && (
+        <CrewChangePanel lang={lang} jobId={j.id} tab={tab} values={values} vehicles={vehicles} canEdit={edit} />
+      )}
+      {!ownTabs && (
+      <>
       <div className="muted">
         {label(lang, "operations")} /{" "}
         <Link className="link" href="/jobs">
@@ -124,15 +200,7 @@ export async function JobHub({
             />
           </div>
         </div>
-        {edit && (
-          <JobFormButton
-            {...opts}
-            lang={lang}
-            job={j}
-            master={parent}
-            label={tr("c.edit")}
-          />
-        )}
+        {editButton}
       </div>
       {j.service === "AGY" && !j.masterId && j.customerId === "pending-client" && (
         <AssignClient
@@ -164,6 +232,8 @@ export async function JobHub({
           </Link>
         ))}
       </nav>
+      </>
+      )}
       {tab === "dashboard" && (
         <>
           <section className="card grid gap-5 sm:grid-cols-3">
@@ -205,8 +275,33 @@ export async function JobHub({
                 />
               </div>
             </div>
+            {items.length > 0 && (
+              <div className="overflow-x-auto sm:col-span-3">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>{listed === "SPP" ? (vi ? "Phụ tùng" : "Part") : vi ? "Loại vật tư" : "Material"}</th>
+                      {listed === "SPP" && <th>{vi ? "Loại" : "Type"}</th>}
+                      <th>{vi ? "Số lượng" : "Quantity"}</th>
+                      <th>{vi ? "Nhà cung cấp" : "Supplier"}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {items.map((m, i) => (
+                      <tr key={i}>
+                        <td>{m.name || "—"}</td>
+                        {listed === "SPP" && <td>{m.type || "—"}</td>}
+                        <td className="tabular-nums">{`${m.quantity} ${m.quantity && m.unit}`.trim() || "—"}</td>
+                        <td>{m.supplier || "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
             {(details[j.service || ""] || []).map(
               ([key, vn, en, type]) =>
+                !(listed && items.length && itemFields(listed).includes(key)) &&
                 values[key] && (
                   <div key={key}>
                     <div className="muted">{vi ? vn : en}</div>
@@ -369,6 +464,15 @@ export async function JobHub({
       )}
       {tab === "activity" && (
         <section className="card stack">
+          {ownTabs && (
+            <RecordStamp
+              vi={vi}
+              createdAt={j.createdAt}
+              createdById={j.createdById}
+              updatedAt={j.updatedAt}
+              completedAt={j.completedAt}
+            />
+          )}
           {(await db
                               .select()
                               .from(t.auditLogs)

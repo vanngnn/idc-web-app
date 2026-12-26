@@ -214,10 +214,9 @@ const dict = {
   "job.eta": ["ETA", "ETA"],
   "job.etd": ["ETD", "ETD"],
   "job.assignee": ["Người phụ trách", "Owner"],
-  "job.folderUrl": ["Thư mục OneDrive", "OneDrive folder"],
-  "job.folderUrlHelp": [
-    "Dán link thư mục chia sẻ (https://...)",
-    "Paste the shared folder link (https://...)",
+  "job.itemName": [
+    "Nhập tên cho từng dòng trong danh sách",
+    "Enter a name for each line in the list",
   ],
   "job.tasks": ["Task", "Tasks"],
   "job.delete": ["Xóa Job", "Delete job"],

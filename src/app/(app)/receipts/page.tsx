@@ -1,3 +1,5 @@
+import { VendorName } from "@/components/VendorInput";
+import { vendorFinder } from "@/lib/vendorServer";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { desc } from "drizzle-orm";
@@ -37,6 +39,7 @@ export default async function Receipts({ searchParams }: { searchParams: Promise
           .toLowerCase()
           .includes(q),
     );
+  const find = await vendorFinder(u);
   const missing = [...expenses.values()].filter((e) => !e.files);
   return (
     <div className="space-y-4">
@@ -91,7 +94,7 @@ export default async function Receipts({ searchParams }: { searchParams: Promise
                       </span>
                     )}
                   </td>
-                  <td><Link className="link" href={`/expenses/${e.id}`}>{e.ref}</Link><div className="text-xs text-slate-500">{e.title}</div></td>
+                  <td><Link className="link" href={`/expenses/${e.id}`}>{e.ref}</Link><div className="text-xs text-slate-500">{e.title}</div>{e.merchant && <div className="text-xs"><VendorName name={e.merchant} id={find(e.merchant)?.id} /></div>}</td>
                   <td className="whitespace-nowrap">{chargedTo(e, vi)}</td>
                   <td className="whitespace-nowrap">{fmtDate(e.expenseDate)}</td>
                   <td className="whitespace-nowrap text-sm">{f.uploadedById ? users.get(f.uploadedById) : "—"}<div className="text-xs text-slate-500">{fmtStamp(f.createdAt)}</div></td>

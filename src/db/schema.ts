@@ -371,3 +371,155 @@ export const jobFiles = pgTable(
   },
   (t) => [index("job_file_job_idx").on(t.jobId)],
 );
+
+// ───────────────────────── Stock (Kho & Vật tư) ─────────────────────────
+
+/** KHO = warehouse, DO = supply boat (đò). */
+export type StockPlace = "KHO" | "DO";
+/** IN = nhập, OUT = xuất, MOVE = chuyển, COUNT = kiểm kê (adjusts one place to what was counted) */
+export type StockType = "IN" | "OUT" | "MOVE" | "COUNT";
+
+/** Material catalogue (Danh mục vật tư). */
+export const materials = pgTable("materials", {
+  id: id(),
+  code: text("code").notNull().unique(), // VT001
+  name: text("name").notNull(),
+  /** earlier names, one per line, so deliveries saved under them still match */
+  aliases: text("aliases"),
+  category: text("category").notNull(),
+  unit: text("unit").notNull(),
+  buyPrice: money("buy_price"), // reference prices, VND
+  sellPrice: money("sell_price"),
+  minWarehouse: doublePrecision("min_warehouse"),
+  minBoat: doublePrecision("min_boat"),
+  supplier: text("supplier"),
+  spec: text("spec"),
+  active: boolean("active").notNull().default(true),
+  createdById: text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+});
+
+/**
+ * Stock slips. Deliveries to ships are not here: they stay on their dunnage (DN) job and are
+ * read from there. Soft-deleted, so a ref is never given out twice.
+ */
+export const stockMoves = pgTable(
+  "stock_moves",
+  {
+    id: id(),
+    ref: text("ref").notNull().unique(), // NK27-001, XK27-001, CK27-001, KK27-001
+    type: text("type").$type<StockType>().notNull(),
+    date: text("date").notNull(), // YYYY-MM-DD
+    status: text("status").$type<"PLANNED" | "DONE">().notNull(),
+    fromPlace: text("from_place").$type<StockPlace>(),
+    toPlace: text("to_place").$type<StockPlace>(),
+    /** supplier for IN, receiver or reason for OUT */
+    party: text("party"),
+    orderNo: text("order_no"),
+    note: text("note"),
+    createdById: text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    deletedAt: ts("deleted_at"),
+  },
+  (t) => [index("stock_move_date_idx").on(t.date)],
+);
+
+export const stockLines = pgTable(
+  "stock_lines",
+  {
+    id: id(),
+    moveId: text("move_id").notNull().references(() => stockMoves.id, { onDelete: "cascade" }),
+    materialId: text("material_id").notNull().references(() => materials.id),
+    /** always positive, except for COUNT where it is counted minus expected */
+    qty: doublePrecision("qty").notNull(),
+    counted: doublePrecision("counted"),
+    /** the reference buying price on the day, so later price changes leave it alone */
+    price: money("price"),
+  },
+  (t) => [index("stock_line_move_idx").on(t.moveId)],
+);
+
+/** Attached documents; the bytes are in the receipts bucket. */
+export const stockFiles = pgTable(
+  "stock_files",
+  {
+    id: id(),
+    moveId: text("move_id").notNull().references(() => stockMoves.id, { onDelete: "cascade" }),
+    fileName: text("file_name").notNull(),
+    mime: text("mime"),
+    size: integer("size").notNull(),
+    sha256: text("sha256").notNull(),
+    uploadedById: text("uploaded_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("stock_file_move_idx").on(t.moveId)],
+);
+
+// ───────────────────────── Suppliers (Nhà cung cấp) ─────────────────────────
+
+/**
+ * Central supplier directory. Other modules store the supplier's name as text; it is matched
+ * against name, short name and earlier names (see lib/vendors), so nothing is copied here.
+ * Suppliers are switched off, never deleted.
+ */
+export const vendors = pgTable("vendors", {
+  id: id(),
+  code: text("code").notNull().unique(), // NCC001, or the code kept from an Excel import
+  name: text("name").notNull(),
+  shortName: text("short_name"),
+  /** earlier names, one per line */
+  aliases: text("aliases"),
+  category: text("category"),
+  taxCode: text("tax_code"),
+  address: text("address"),
+  pic: text("pic"),
+  phone: text("phone"),
+  email: text("email"),
+  /** further contacts as JSON: { id, name, role, phone, email }[] */
+  contacts: text("contacts"),
+  paymentTerms: text("payment_terms"),
+  bankName: text("bank_name"),
+  bankAccount: text("bank_account"),
+  bankHolder: text("bank_holder"),
+  note: text("note"),
+  active: boolean("active").notNull().default(true),
+  createdById: text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+});
+
+/** What a supplier charges from a given day. A new price is a new row, so history is kept. */
+export const vendorPrices = pgTable(
+  "vendor_prices",
+  {
+    id: id(),
+    vendorId: text("vendor_id").notNull().references(() => vendors.id),
+    /** a catalogue material, or else a service described in `item` */
+    materialId: text("material_id").references(() => materials.id),
+    item: text("item"),
+    unit: text("unit"),
+    price: money("price").notNull(), // VND
+    validFrom: text("valid_from").notNull(), // YYYY-MM-DD
+    note: text("note"),
+    createdById: text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    deletedAt: ts("deleted_at"),
+  },
+  (t) => [index("vendor_price_vendor_idx").on(t.vendorId), index("vendor_price_material_idx").on(t.materialId)],
+);
+
+/** Contracts, certificates…; the bytes are in the receipts bucket. */
+export const vendorFiles = pgTable(
+  "vendor_files",
+  {
+    id: id(),
+    vendorId: text("vendor_id").notNull().references(() => vendors.id),
+    fileName: text("file_name").notNull(),
+    mime: text("mime"),
+    size: integer("size").notNull(),
+    sha256: text("sha256").notNull(),
+    uploadedById: text("uploaded_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    deletedAt: ts("deleted_at"),
+  },
+  (t) => [index("vendor_file_vendor_idx").on(t.vendorId)],
+);

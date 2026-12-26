@@ -1,3 +1,5 @@
+import { VendorName } from "@/components/VendorInput";
+import { vendorFinder } from "@/lib/vendorServer";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { desc, eq } from "drizzle-orm";
@@ -49,7 +51,7 @@ export default async function ExpensePage({ params }: { params: Promise<{ id: st
     [l("Số tiền", "Amount"), <span key="a" className="tabular-nums">{e.currency === "VND" ? vnd(e.amountVnd) : `${e.amount} ${e.currency} × ${e.exchangeRate} = ${vnd(e.amountVnd)}`}</span>],
     [l("Nguồn thanh toán", "Paid by"), vi ? PAID_BY[e.paidBy][0] : PAID_BY[e.paidBy][1]],
     [l("Nhân viên", "Employee"), e.employeeId ? users.get(e.employeeId) : "—"],
-    [l("Nhà cung cấp / Đơn vị bán", "Supplier / merchant"), e.merchant || "—"],
+    [l("Nhà cung cấp / Đơn vị bán", "Supplier / merchant"), <VendorName key="v" name={e.merchant} id={(await vendorFinder(u))(e.merchant)?.id} />],
     [l("Số hóa đơn", "Invoice no."), e.invoiceNo || "—"],
     [l("Tính lại cho khách", "Recharge to client"), e.billable ? l("Có", "Yes") : l("Không", "No")],
     [l("Thanh toán", "Payment"), <span key="p" className={payCls}>{pay}</span>],

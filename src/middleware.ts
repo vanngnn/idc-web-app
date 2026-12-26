@@ -3,10 +3,7 @@ import { createServerClient } from "@supabase/ssr";
 
 /** Refreshes the Supabase session on every request and sends signed-out visitors to /login. */
 export async function middleware(req: NextRequest) {
-  // Let server components know the current path (used for the forced password change).
-  const headers = new Headers(req.headers);
-  headers.set("x-pathname", req.nextUrl.pathname);
-  let res = NextResponse.next({ request: { headers } });
+  let res = NextResponse.next({ request: { headers: req.headers } });
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -16,7 +13,7 @@ export async function middleware(req: NextRequest) {
         getAll: () => req.cookies.getAll(),
         setAll: (list) => {
           for (const { name, value } of list) req.cookies.set(name, value);
-          res = NextResponse.next({ request: { headers } });
+          res = NextResponse.next({ request: { headers: req.headers } });
           for (const { name, value, options } of list) res.cookies.set(name, value, options);
         },
       },
@@ -27,6 +24,10 @@ export async function middleware(req: NextRequest) {
     const url = req.nextUrl.clone();
     url.pathname = "/login";
     url.search = "";
+    // Behind a tunnel or proxy, nextUrl holds the server's own address (localhost), not the visitor's.
+    const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
+    if (host) url.host = host;
+    if (host && !host.includes(":")) url.port = "";
     const redirect = NextResponse.redirect(url);
     for (const c of res.cookies.getAll()) redirect.cookies.set(c);
     return redirect;

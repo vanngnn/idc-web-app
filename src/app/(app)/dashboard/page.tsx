@@ -116,16 +116,6 @@ export default async function Dashboard() {
       tasks.filter((x) => !x.assigneeId).length,
       "/tasks?state=free",
     ],
-    ...(clients
-      ? [
-          [
-            l("Báo giá chờ duyệt", "Pending quotations"),
-            rows.filter((r) => r.kind === "quote" && r.state === "draft")
-              .length,
-            "/quotes",
-          ],
-        ]
-      : []),
     ...(finance
       ? [
           [

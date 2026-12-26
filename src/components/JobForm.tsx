@@ -1,6 +1,6 @@
 "use client";
 
-import { details, detailValues } from "@/lib/workspace";
+import { details, detailValues, hasItems } from "@/lib/workspace";
 import { ActionForm } from "@/components/ActionForm";
 import { useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -8,6 +8,8 @@ import { translator, type Lang } from "@/lib/i18n";
 import { saveJob } from "@/actions/jobs";
 import { Field, Modal } from "./Modal";
 import { AgyCreateForm } from "./AgyCreateForm";
+import { CrewChangeForm } from "./CrewChangeForm";
+import { ServiceItemsForm } from "./ServiceItemsForm";
 import { ClientPicker } from "./ClientPicker";
 
 export type Option = { id: string; name: string };
@@ -26,7 +28,6 @@ export type JobLite = {
   eta: string | null;
   etd: string | null;
   assigneeId: string | null;
-  folderUrl: string | null;
   note: string | null;
 };
 
@@ -262,15 +263,6 @@ export function JobForm({
             ))}
           </select>
         </Field>
-        <Field label={t("job.folderUrl")} help={t("job.folderUrlHelp")}>
-          <input
-            name="folderUrl"
-            type="url"
-            defaultValue={job?.folderUrl ?? ""}
-            className="input"
-            placeholder="https://"
-          />
-        </Field>
         <Field label={t("c.notes")} className="md:col-span-2">
           <textarea
             name="note"
@@ -313,6 +305,28 @@ export function JobFormButton(
             initialClient={props.source?.customerId ?? props.initialClient}
             allowed={props.allowed}
             quote={props.source ? { id: props.source.id, title: props.source.title } : undefined}
+            onClose={() => setOpen(false)}
+          />
+        ) : !props.job && props.master && props.service === "CC" ? (
+          <CrewChangeForm
+            lang={props.lang}
+            master={props.master}
+            customers={props.customers}
+            users={props.users}
+            preview={props.preview}
+            source={props.source}
+            onClose={() => setOpen(false)}
+          />
+        ) : props.master && hasItems(props.job?.service ?? props.service) ? (
+          <ServiceItemsForm
+            service={(props.job?.service ?? props.service) === "SPP" ? "SPP" : "DN"}
+            lang={props.lang}
+            job={props.job}
+            master={props.master}
+            customers={props.customers}
+            users={props.users}
+            preview={props.preview}
+            source={props.source}
             onClose={() => setOpen(false)}
           />
         ) : (

@@ -12,8 +12,11 @@ export const DOC_FOLDERS: Record<string, [string, string, string][]> = {
     ["other", "Hồ sơ khác", "Other documents"],
   ],
   CC: [
+    ["crewlists", "Danh sách thuyền viên", "Crew lists"],
     ["passports", "Hộ chiếu", "Passports"],
     ["seamanbooks", "Sổ thuyền viên", "Seaman's books"],
+    ["immigration", "Hồ sơ xuất nhập cảnh", "Immigration documents"],
+    ["tickets", "Vé máy bay", "Flight tickets"],
     ["flagcerts", "Chứng chỉ quốc tịch tàu (Flag Certs.)", "Flag certificates"],
     ["formalities", "Công văn & thủ tục", "Official letters & formalities"],
     ["transfer", "Điều phối & đưa đón thuyền viên", "Crew coordination & transfers"],
@@ -39,6 +42,11 @@ export const DOC_FOLDERS: Record<string, [string, string, string][]> = {
     ["letters", "Công văn & thư từ", "Letters & correspondence"],
     ["other", "Hồ sơ khác", "Other documents"],
   ],
+};
+
+/** Older crew change folders: no longer offered, but shown while they still hold files. */
+export const OLD_FOLDERS: Record<string, string[]> = {
+  CC: ["flagcerts", "formalities", "transfer", "completion", "letters"],
 };
 
 export const foldersFor = (service: string | null) => DOC_FOLDERS[service ?? ""] ?? DOC_FOLDERS.AGY;

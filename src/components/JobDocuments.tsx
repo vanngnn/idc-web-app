@@ -4,7 +4,7 @@ import { ChevronRight, FileText, Folder } from "lucide-react";
 import { db, t } from "@/db";
 import { canEditJobDept, type CurrentUser } from "@/lib/auth";
 import type { Job } from "@/lib/portfolio";
-import { foldersFor } from "@/lib/docFolders";
+import { foldersFor, OLD_FOLDERS } from "@/lib/docFolders";
 import { serviceName } from "@/lib/workspace";
 import { fmtStamp } from "@/lib/dates";
 import { DeleteFileButton, UploadToFolder } from "./JobDocsUI";
@@ -32,6 +32,7 @@ export async function JobDocuments({ j, u, lang, folder }: { j: Job; u: CurrentU
         <ul className="mt-2">
           {folders.map(([key, a, b]) => {
             const n = files.filter((f) => f.folder === key).length;
+            if (!n && OLD_FOLDERS[j.service ?? ""]?.includes(key)) return null;
             return (
               <li key={key}>
                 <Link
