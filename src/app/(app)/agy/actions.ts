@@ -15,6 +15,7 @@ import {
 import { tripAccountName } from "@/lib/agy";
 import { TRIP_ACCOUNT_FOLDER, storeJobFile } from "@/lib/storage";
 import { getT } from "@/lib/i18n-server";
+import { ensureVessel, loadFleet } from "@/lib/fleetServer";
 
 export type ActionResult = { ok?: boolean; error?: string; message?: string };
 
@@ -72,11 +73,13 @@ export async function saveVoyage(
   if (clash) return { error: tr("err.refTaken") };
 
   const loadType = str(fd.get("loadType"));
+  const owner = (await loadFleet()) && (await db.transaction(() => ensureVessel(vesselName, user.id)));
   const values = {
     year: existing?.year ?? year,
     ref,
     vesselName: vesselName.toUpperCase(),
-    owner: str(fd.get("owner")),
+    // a new call takes the owner from the vessel list unless one was typed
+    owner: str(fd.get("owner")) ?? (existing ? null : (owner?.code ?? null)),
     port: str(fd.get("port")),
     arrivalDate: str(fd.get("arrivalDate")),
     departureDate: str(fd.get("departureDate")),

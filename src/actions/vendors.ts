@@ -11,6 +11,7 @@ import { storeReceipt } from "@/lib/storage";
 import { contactsOf, vendorLabel, vendorNamesOf, VENDOR_GROUPS } from "@/lib/vendors";
 import { canEditBank, canEditVendors, loadVendors, type Vendor } from "@/lib/vendorServer";
 import { readXlsx } from "@/lib/xlsx";
+import type { ImportResult, ImportRow } from "@/components/ImportForm";
 
 export type VendorResult = { ok?: boolean; error?: string; id?: string };
 type L = (vi: string, en: string) => string;
@@ -188,9 +189,6 @@ export async function saveVendorFiles(_prev: VendorResult | undefined, fd: FormD
 
 // ───────── Excel import ─────────
 
-export type ImportRow = { row: number; code: string; name: string; group: string; state: "new" | "exists" | "error"; why: string };
-export type ImportResult = { error?: string; rows?: ImportRow[]; added?: number };
-
 const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const HEADERS: Record<string, string[]> = {
   code: ["ma", "ma ncc", "ma nha cung cap", "code", "supplier code"],
@@ -245,7 +243,7 @@ export async function importVendors(_prev: ImportResult | undefined, fd: FormDat
       const name = cell(r, "name"),
         group = cell(r, "category", 60);
       let code = cell(r, "code", 30).toUpperCase();
-      const put = (state: ImportRow["state"], why = "") => rows.push({ row, code, name, group, state, why });
+      const put = (state: ImportRow["state"], why = "") => rows.push({ row, cells: [code || (state === "new" ? l("tự động", "automatic") : ""), name, group], state, why });
       if (!name) {
         put("error", l("Thiếu tên", "No name"));
         continue;

@@ -9,6 +9,7 @@ import { createAgyJob } from "@/actions/agy";
 import { ActionForm } from "./ActionForm";
 import { ClientPicker } from "./ClientPicker";
 import { Modal } from "./Modal";
+import { VesselOwner } from "./fleet/VesselOwner";
 import type { Option } from "./JobForm";
 
 const SERVICES: { code: "AGY" | "CC" | "DN" | "SPP"; vi: string; en: string; Icon: LucideIcon }[] = [
@@ -85,18 +86,7 @@ export function AgyCreateForm({
 
         <div className="space-y-3">
           <h3 className="font-semibold">{l("Thông tin chung", "General information")}</h3>
-          <div>
-            <label className="label" htmlFor="agy-vessel">{l("Tên tàu", "Vessel name")}{req}</label>
-            <input
-              id="agy-vessel"
-              name="vesselName"
-              className="input uppercase"
-              placeholder={l("Nhập tên tàu", "Enter vessel name")}
-              value={vessel}
-              onChange={(e) => setVessel(e.target.value)}
-              autoFocus
-            />
-          </div>
+          <VesselOwner l={l} value={vessel} onChange={setVessel} />
           <div className="grid gap-3 md:grid-cols-2">
             <div>
               <label className="label">{l("Khách hàng", "Client")}{req}</label>

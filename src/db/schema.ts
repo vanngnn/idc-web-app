@@ -542,3 +542,40 @@ export const vendorFiles = pgTable(
   },
   (t) => [index("vendor_file_vendor_idx").on(t.vendorId)],
 );
+
+// ───────────────────────── Ship owners and vessels (Tàu & Chủ tàu) ─────────────────────────
+
+export const shipOwners = pgTable("ship_owners", {
+  id: id(),
+  /** short name people use day to day ("Aris"); the full name when none was given */
+  code: text("code").notNull().unique(),
+  name: text("name").notNull(),
+  taxCode: text("tax_code"),
+  address: text("address"),
+  pic: text("pic"),
+  phone: text("phone"),
+  email: text("email"),
+  createdById: text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+});
+
+/**
+ * Vessel list. Jobs and the AGY ledger keep the vessel's name as text; it is matched against the
+ * name and earlier names (see lib/fleet), so renaming a vessel here leaves old jobs as they were.
+ */
+export const vessels = pgTable(
+  "vessels",
+  {
+    id: id(),
+    name: text("name").notNull().unique(), // upper case
+    /** earlier names, one per line */
+    aliases: text("aliases"),
+    imo: text("imo"),
+    flag: text("flag"),
+    ownerId: text("owner_id").references(() => shipOwners.id),
+    note: text("note"),
+    createdById: text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("vessel_owner_idx").on(t.ownerId)],
+);

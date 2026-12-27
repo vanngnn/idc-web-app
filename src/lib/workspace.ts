@@ -43,6 +43,7 @@ export const titles: Record<string, [string, string]> = {
   notifications: ["Thông báo", "Notifications"],
   clients: ["Đối tác", "Partners"],
   owners: ["Chủ tàu", "Ship owners"],
+  vessels: ["Danh mục tàu", "Vessels"],
   vendors: ["Nhà cung cấp", "Suppliers"],
   customers: ["Khách hàng", "Clients"],
   operations: ["Quản lý nghiệp vụ", "Operations"],

@@ -29,6 +29,13 @@
       "when": 1798321331888,
       "tag": "0003_expense_sheets",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798336749279,
+      "tag": "0004_fleet",
+      "breakpoints": true
     }
   ]
 }

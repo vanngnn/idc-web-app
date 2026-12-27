@@ -9,6 +9,8 @@ import { str } from "@/lib/format";
 import { nextJobCode, workingYear } from "@/lib/numbering";
 import { portfolio } from "@/lib/portfolio";
 import { getT } from "@/lib/i18n-server";
+import { cleanVessel } from "@/lib/fleet";
+import { ensureVessel, loadFleet } from "@/lib/fleetServer";
 import { active, codes, detailValues, serviceName, services, type Service } from "@/lib/workspace";
 
 export type Duplicate = { id: string; code: string; vessel: string; eta: string | null; client: string };
@@ -27,7 +29,7 @@ export async function createAgyJob(_prev: CreateResult | undefined, fd: FormData
   const vi = lang === "vi";
   const f = (k: string) => str(fd.get(k));
 
-  const vessel = f("vesselName")?.toUpperCase();
+  const vessel = cleanVessel(f("vesselName") ?? "");
   const customerId = f("customerId");
   const wanted = [...new Set(fd.getAll("services").map(String))].filter((c): c is Service => codes.includes(c as Service));
   if (!vessel || !customerId || customerId === PENDING || wanted.length === 0) return { error: tr("err.required") };
@@ -87,6 +89,8 @@ export async function createAgyJob(_prev: CreateResult | undefined, fd: FormData
   const deptOf = async (c: Service) =>
     (await first(db.select().from(t.departments).where(eq(t.departments.code, services[c]))))?.id ?? null;
 
+  // checked before the transaction: a missing table would end it
+  const fleet = await loadFleet();
   const id = await db.transaction(
       async () => {
         // continue from the latest AGY reference (AGY27-009 -> AGY27-010);
@@ -113,9 +117,11 @@ export async function createAgyJob(_prev: CreateResult | undefined, fd: FormData
                   instructions: JSON.stringify({ requested: wanted.join(",") }),
                 })
                 .returning({ id: t.jobs.id })));
+        // the owner comes from the vessel list; a new vessel is added to it
+        const owner = fleet && (await ensureVessel(vessel, user.id, f("ownerId")));
         // keep the Trip Account ledger in step, as the old AGY form did
         await db.insert(t.agencyCalls)
-                    .values({ year, ref: code, vesselName: vessel, port, arrivalDate: eta, departureDate: etd });
+                    .values({ year, ref: code, vesselName: vessel, owner: owner?.code ?? null, port, arrivalDate: eta, departureDate: etd });
         (await audit(user.id, "job.create", "Job", `${code} · ${customer.shortName} · ${wanted.join("+")}`, master.id));
 
         for (const c of wanted) {

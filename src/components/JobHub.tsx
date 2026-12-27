@@ -28,6 +28,9 @@ import {
 } from "@/lib/workspace";
 import { Ledger } from "./Ledger";
 import { AssignClient } from "./AssignClient";
+import { findVessel } from "@/lib/fleet";
+import { nameKey } from "@/lib/stock";
+import { canViewFleet, loadFleet } from "@/lib/fleetServer";
 import { AddAgencyButton } from "./AddAgency";
 import { RecordStamp } from "./RecordStamp";
 import { JobFinance } from "./JobFinance";
@@ -57,12 +60,13 @@ export async function JobHub({
     tab = !ownTabs || ["tasks", "activity"].includes(asked) || ownTabs.some(([k]) => k === asked) ? asked : ownTabs[0][0];
   const vi = lang === "vi",
     tr = translator(lang),
-    [opts, all, visible, records, calls, codePreviews] = await Promise.all([
+    [opts, all, visible, records, calls, fleet, codePreviews] = await Promise.all([
       formOptions(u, lang),
       portfolio(u),
       loadVisibleTasks(u),
       db.select().from(t.records),
       db.select().from(t.agencyCalls),
+      j.service === "AGY" && canViewFleet(u) ? loadFleet() : null,
       Promise.all(
         codes
           .filter((c) => c !== "AGY")
@@ -107,6 +111,11 @@ export async function JobHub({
   ];
   const call = calls.find((c) => c.ref === j.code);
   if (call) historyIds.push(call.id);
+  // the owner written down for this call, or else the one the vessel has now
+  const written = call && nameKey(call.vesselName) === nameKey(j.vesselName ?? "") ? call.owner : null;
+  const ship = findVessel(fleet?.vessels ?? [], j.vesselName),
+    shipOwner = fleet?.owners.find((o) => (written ? nameKey(o.code) === nameKey(written) || nameKey(o.name) === nameKey(written) : o.id === ship?.ownerId)),
+    ownerName = written || shipOwner?.code;
   const vehicles = cc
     ? [...new Set(all.filter((x) => x.service === "CC").flatMap((x) => crewLines("trips", detailValues(x.instructions)).map((c) => c.f.vehicle)))].filter(Boolean).sort()
     : [];
@@ -252,7 +261,30 @@ export async function JobHub({
                   tr("c.unassigned")
                 ),
               ],
-              [tr("f.vessel"), j.vesselName],
+              [
+                tr("f.vessel"),
+                ship ? (
+                  <Link key="vessel" className="link" href={"/vessels/" + ship.id}>
+                    {j.vesselName}
+                  </Link>
+                ) : (
+                  j.vesselName
+                ),
+              ],
+              ...(fleet
+                ? [
+                    [
+                      tr("f.owner"),
+                      shipOwner ? (
+                        <Link key="owner" className="link" href={"/owners/" + shipOwner.id}>
+                          {ownerName}
+                        </Link>
+                      ) : (
+                        ownerName
+                      ),
+                    ],
+                  ]
+                : []),
               [tr("job.assignee"), owner(j.assigneeId)],
               [tr("f.port"), j.port],
               [tr("job.eta"), fmtDate(j.eta)],

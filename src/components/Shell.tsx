@@ -55,7 +55,8 @@ const icons: Record<string, LucideIcon> = {
   dashboard: LayoutDashboard,
   notifications: Bell,
   customers: Building2,
-  owners: Ship,
+  owners: Anchor,
+  vessels: Ship,
   vendors: Store,
   jobs: BriefcaseBusiness,
   services: Layers,
@@ -143,7 +144,7 @@ export function Shell({
     const selected =
       path === href ||
       (key === "agy" && path === "/agy") ||
-      (["jobs", "customers"].includes(key) && path.startsWith(href + "/"));
+      (["jobs", "customers", "owners", "vessels"].includes(key) && path.startsWith(href + "/"));
     const Icon = icons[key] || Shield;
     return (
       <Link
@@ -247,7 +248,7 @@ export function Shell({
           {(clients || allowed.includes("AGY")) &&
             group("clients", [
               ...(clients ? ["customers"] : []),
-              ...(allowed.includes("AGY") ? ["owners"] : []),
+              ...(allowed.includes("AGY") ? ["owners", "vessels"] : []),
               ...(clients ? ["vendors"] : []),
             ])}
           {stock &&

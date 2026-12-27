@@ -1,17 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { startTransition, useActionState, useCallback, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useCallback, useRef, useState } from "react";
 import { Download, Upload } from "lucide-react";
 import type { Lang } from "@/lib/i18n";
 import { fmtDay } from "@/lib/dates";
 import { nameKey } from "@/lib/stock";
 import { contactsOf, groupLabel, vendorNamesOf, VENDOR_GROUPS } from "@/lib/vendors";
 import type { Vendor } from "@/lib/vendorServer";
-import { importVendors, type ImportResult } from "@/actions/vendors";
-import { Modal } from "../Modal";
-import { GREEN, GREY, ORANGE, Pick, SearchBox, type L } from "../stock/kit";
+import { importVendors } from "@/actions/vendors";
+import { ImportForm } from "../ImportForm";
+import { Pick, SearchBox, type L } from "../stock/kit";
 import { ActiveBadge } from "./ActiveBadge";
 import { VendorForm } from "./VendorForm";
 
@@ -134,91 +133,7 @@ export function VendorList({ lang, vendors, canEdit }: { lang: Lang; vendors: Ve
       </div>
       <p className="muted">{vendors.length ? l(`Hiển thị ${list.length} nhà cung cấp`, `Showing ${list.length} suppliers`) : l("Chưa có nhà cung cấp nào.", "No suppliers yet.")}</p>
       {adding && <VendorForm l={l} vi={vi} v={null} groups={own} bank={false} onClose={close} />}
-      {file && <ImportForm key={file.name + file.lastModified} l={l} file={file} onClose={closeImport} />}
+      {file && <ImportForm key={file.name + file.lastModified} l={l} file={file} action={importVendors} heads={[l("Mã", "Code"), l("Nhà cung cấp", "Supplier"), l("Nhóm", "Group")]} noun={[l("nhà cung cấp", "supplier"), l("nhà cung cấp", "suppliers")]} onClose={closeImport} />}
     </section>
-  );
-}
-
-/** Shows what the file would add, then adds it. */
-function ImportForm({ l, file, onClose }: { l: L; file: File; onClose: () => void }) {
-  const router = useRouter();
-  const [state, action, pending] = useActionState(importVendors, undefined as ImportResult | undefined);
-  const send = (confirm: boolean) => {
-    const fd = new FormData();
-    fd.set("file", file);
-    if (confirm) fd.set("confirm", "1");
-    startTransition(() => action(fd));
-  };
-  const started = useRef(false);
-  const begin = (el: HTMLElement | null) => {
-    if (el && !started.current) {
-      started.current = true;
-      send(false);
-    }
-  };
-  const rows = state?.rows ?? [];
-  const count = (s: string) => rows.filter((r) => r.state === s).length;
-  const names = { new: [l("Thêm mới", "New"), GREEN], exists: [l("Đã có", "Exists"), GREY], error: [l("Lỗi", "Error"), ORANGE] } as const;
-  const close = () => {
-    onClose();
-    if (state?.added) router.refresh();
-  };
-  return (
-    <Modal title={l("Nhập Excel", "Import Excel")} subtitle={file.name} wide hideClose onClose={close}>
-      <div ref={begin} className="space-y-4">
-        {pending && <p className="muted">{l("Đang đọc tệp…", "Reading the file…")}</p>}
-        {state?.error && (
-          <p className="error" role="alert">
-            {state.error}
-          </p>
-        )}
-        {state?.added !== undefined && <p role="status">{l(`Đã thêm ${state.added} nhà cung cấp.`, `Added ${state.added} suppliers.`)}</p>}
-        {rows.length > 0 && (
-          <>
-            <p>
-              <strong>{count("new")}</strong> {l("thêm mới", "new")} · <strong>{count("exists")}</strong> {l("đã có, bỏ qua", "already there, skipped")} · <strong>{count("error")}</strong> {l("lỗi, bỏ qua", "errors, skipped")}
-            </p>
-            <div className="max-h-96 overflow-auto">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>{l("Dòng", "Row")}</th>
-                    <th>{l("Mã", "Code")}</th>
-                    <th>{l("Nhà cung cấp", "Supplier")}</th>
-                    <th>{l("Nhóm", "Group")}</th>
-                    <th />
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((r) => (
-                    <tr key={r.row}>
-                      <td className="tabular-nums text-slate-500">{r.row}</td>
-                      <td>{r.code || <span className="text-slate-500">{r.state === "new" ? l("tự động", "automatic") : "—"}</span>}</td>
-                      <td>{r.name || "—"}</td>
-                      <td>{r.group || "—"}</td>
-                      <td>
-                        <span className={`pill whitespace-nowrap ${names[r.state][1]}`}>{names[r.state][0]}</span>
-                        {r.why && <div className="text-xs text-slate-500">{r.why}</div>}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
-        {state?.rows && !rows.length && <p className="muted">{l("Tệp không có dòng nào.", "The file has no rows.")}</p>}
-        <div className="flex justify-end gap-2">
-          <button type="button" className="btn !rounded-full px-5" onClick={close}>
-            {state?.added !== undefined ? l("Đóng", "Close") : l("Hủy", "Cancel")}
-          </button>
-          {count("new") > 0 && (
-            <button type="button" className="btn-primary !rounded-full px-5" disabled={pending} onClick={() => send(true)}>
-              {l(`Thêm ${count("new")} nhà cung cấp`, `Add ${count("new")} suppliers`)}
-            </button>
-          )}
-        </div>
-      </div>
-    </Modal>
   );
 }

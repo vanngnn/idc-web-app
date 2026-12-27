@@ -8,6 +8,7 @@ import { audit, diff } from "@/lib/audit";
 import { str } from "@/lib/format";
 import { nextJobCode, workingYear, yearOfCode } from "@/lib/numbering";
 import { getT } from "@/lib/i18n-server";
+import { ensureVessel, loadFleet } from "@/lib/fleetServer";
 import { crewCount } from "@/lib/crew";
 import {
   detailValues,
@@ -30,6 +31,8 @@ export async function saveJob(
     { t: tr } = await getT();
   const field = (k: string) => str(fd.get(k));
   const denied = { error: tr("job.block") };
+  // checked before the transaction: a missing table would end it
+  const fleet = await loadFleet();
   const result = await db.transaction(
       async () => {
         const id = field("id"),
@@ -177,12 +180,15 @@ export async function saveJob(
           await db.update(t.jobs)
                       .set({ customerId, vesselName: values.vesselName, port: values.port })
                       .where(eq(t.jobs.masterId, old.id));
+        // vessels named on AGY jobs are kept in the vessel list
+        const owner = fleet && service === "AGY" && !masterId && values.vesselName && values.vesselName !== old?.vesselName ? await ensureVessel(values.vesselName, user.id) : null;
         if (!old && service === "AGY")
           await db.insert(t.agencyCalls)
                       .values({
                         year,
                         ref: code,
                         vesselName: values.vesselName || title,
+                        owner: owner ? owner.code : null,
                         port: values.port,
                         arrivalDate: values.eta,
                         departureDate: values.etd,
