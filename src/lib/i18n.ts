@@ -42,8 +42,6 @@ const dict = {
   "nav.agy": ["Đại lý tàu", "Agency"],
   "nav.other": ["Khách hàng", "Clients"],
   "nav.jobs": ["Tất cả hồ sơ", "All Jobs"],
-  "nav.board": ["Bảng công việc", "Task board"],
-  "nav.myTasks": ["Nhiệm vụ của tôi", "My Tasks"],
   "nav.reports": ["Báo cáo & Phân tích", "Reports & Analytics"],
   "nav.settings": ["Cài đặt cá nhân", "Personal settings"],
   "nav.admin": ["Quản trị", "Administration"],
@@ -91,9 +89,7 @@ const dict = {
 
   // dashboard
   "dash.hello": ["Xin chào", "Hello"],
-  "dash.myOpen": ["Task của tôi đang mở", "My open tasks"],
   "dash.myOverdue": ["Task quá hạn của tôi", "My overdue tasks"],
-  "dash.dueSoon": ["Sắp đến hạn (3 ngày)", "Due soon (3 days)"],
   "dash.openJobs": ["Job đang mở", "Open jobs"],
   "dash.latestJobs": ["Job mới nhất", "Latest jobs"],
   "dash.noJobs": ["Chưa có Job nào", "No jobs yet"],
@@ -234,12 +230,7 @@ const dict = {
     "Không thể cập nhật. Vui lòng thử lại.",
     "Update failed. Please retry.",
   ],
-  "task.find": [
-    "Tìm task, Job hoặc người phụ trách…",
-    "Find a task, job or assignee…",
-  ],
   "task.next": ["Việc cần ưu tiên", "Up next"],
-  "task.today": ["Hôm nay", "Today"],
   // tasks
   "ts.TODO": ["Cần làm", "To do"],
   "ts.IN_PROGRESS": ["Đang làm", "In progress"],
@@ -260,24 +251,6 @@ const dict = {
   ],
   "task.delete": ["Xóa task", "Delete task"],
   "task.overdue": ["Quá hạn", "Overdue"],
-  "board.title": ["Bảng công việc", "Task board"],
-  "board.subtitle": [
-    "Kéo thả thẻ để đổi trạng thái.",
-    "Drag cards to change their status.",
-  ],
-  "board.allDepts": ["Tất cả phòng ban", "All departments"],
-  "board.mine": ["Chỉ việc của tôi", "Only my tasks"],
-  "board.hideDone": ["Ẩn việc đã xong", "Hide finished tasks"],
-  "my.title": ["Nhiệm vụ của tôi", "My Tasks"],
-  "my.subtitle": [
-    "Các task được giao cho bạn, sắp theo hạn chót.",
-    "Tasks assigned to you, sorted by due date.",
-  ],
-  "my.showDone": ["Hiện cả task đã xong", "Show finished tasks"],
-  "my.empty": [
-    "Bạn chưa có task nào đang mở. 🎉",
-    "You have no open tasks. 🎉",
-  ],
 
   // reports
   "rep.title": ["Báo cáo & Phân tích", "Reports & Analytics"],

@@ -226,3 +226,18 @@ export async function saveJob(
   if (!confirming) revalidatePath("/", "layout");
   return result;
 }
+
+/** Puts someone in charge of a job, or nobody when `userId` is empty. */
+export async function assignJob(jobId: string, userId: string): Promise<{ ok?: boolean; error?: string }> {
+  const user = await requireUser(),
+    { t: tr } = await getT();
+  const job = await first(db.select().from(t.jobs).where(eq(t.jobs.id, String(jobId))));
+  if (!job || !canEditJobDept(user, job.departmentId)) return { error: tr("c.noPermission") };
+  const people = await db.select({ id: t.users.id, name: t.users.fullName, active: t.users.active }).from(t.users);
+  const next = people.find((x) => x.id === userId && x.active);
+  if (userId && !next) return { error: tr("c.noPermission") };
+  await db.update(t.jobs).set({ assigneeId: next?.id ?? null }).where(eq(t.jobs.id, job.id));
+  await audit(user.id, "job.update", "Job", `${job.code} assigneeId: ${people.find((x) => x.id === job.assigneeId)?.name ?? "-"} -> ${next?.name ?? "-"}`, job.id);
+  revalidatePath("/", "layout");
+  return { ok: true };
+}

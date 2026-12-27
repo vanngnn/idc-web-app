@@ -11,21 +11,22 @@ export type TripField = { key: string; vi: string; en: string; type?: "number" |
 
 export const TRIP_FIELDS: TripField[] = [
   { key: "date", vi: "Ngày", en: "Date", type: "date", required: true },
-  { key: "time", vi: "Giờ đón", en: "Pick-up time", type: "time", required: true, hint: ["08:00", "08:00"] },
   { key: "people", vi: "Số người", en: "People", type: "number", required: true, hint: ["2", "2"] },
-  { key: "group", vi: "Đối tượng", en: "Who", type: "group", hint: ["ON, OFF, Supt...", "ON, OFF, Supt..."] },
+  { key: "time", vi: "Giờ đón", en: "Pick-up time", type: "time", required: true, hint: ["08:00", "08:00"] },
+  { key: "end", vi: "Giờ dự kiến kết thúc", en: "Expected end time", type: "time", required: true, hint: ["10:00", "10:00"] },
   { key: "from", vi: "Từ (From)", en: "From", required: true, hint: ["Địa điểm đón", "Pick-up place"] },
   { key: "to", vi: "Đến (To)", en: "To", required: true, hint: ["Địa điểm đến", "Destination"] },
-  { key: "vehicle", vi: "Xe", en: "Vehicle", type: "vehicle" },
+  { key: "group", vi: "Đối tượng", en: "Who", type: "group", hint: ["ON, OFF, Supt...", "ON, OFF, Supt..."] },
   { key: "pic", vi: "PIC", en: "PIC", type: "pic" },
   { key: "driver", vi: "Tài xế (không bắt buộc)", en: "Driver (optional)", wide: true, hint: ["Tên tài xế", "Driver's name"] },
+  { key: "vehicle", vi: "Chọn xe", en: "Vehicle", type: "vehicle", wide: true },
   { key: "vendor", vi: "Nhà xe", en: "Transport supplier", type: "vendor", wide: true, old: true },
   { key: "note", vi: "Ghi chú", en: "Notes", type: "note", wide: true, hint: ["Số chuyến bay, giờ bay, giờ checkout, hành lý...", "Flight number, flight time, check-out time, luggage..."] },
 ];
-/** Vehicles always offered; ones typed on earlier trips are added to them. */
-export const VEHICLES = ["4 chỗ", "7 chỗ", "16 chỗ", "29 chỗ", "45 chỗ"];
+/** The company's own cars, one of each. Others (hired) are typed on the trip. */
+export const VEHICLES = ["4 chỗ", "7 chỗ", "24 chỗ", "VAN"];
 /** "Xe 7 chỗ", as it was saved before, is the same as "7 chỗ". */
-export const vehicleName = (v = "") => v.replace(/^Xe (?=\d+ chỗ$)/, "");
+export const vehicleName = (v = "") => v.replace(/^Xe (?=(\d+ chỗ|VAN)$)/i, "");
 
 /** "2000", "9:30" or "9h30" as "20:00", "09:30"; anything else unchanged. */
 export function tidyTime(v: string) {
@@ -72,21 +73,24 @@ export function tripLines(values: Record<string, string>): CrewLine[] {
 export const crewCount = (kind: "crewOn" | "crewOff", values: Record<string, string>) =>
   Math.max(Number(values[kind === "crewOn" ? "on" : "off"]) || 0, crewSum(crewLines(kind, values)));
 
-/** Checks a submitted trip. Returns the cleaned fields, or the first field that is wrong. */
-export function cleanTrip(get: (key: string) => string): { f: Record<string, string> } | { bad: TripField } {
+/** Checks a submitted trip. Returns the cleaned fields, or the first field that is wrong. `times` checks only the date and times; goods (`cargo`) need no number of people. */
+export function cleanTrip(get: (key: string) => string, times = false, cargo = false): { f: Record<string, string> } | { bad: TripField } {
   const f: Record<string, string> = {};
   for (const x of TRIP_FIELDS) {
+    if (times && x.type !== "date" && x.type !== "time") continue;
     let v = get(x.key).trim().slice(0, x.key === "note" ? 1000 : 200);
     if (x.type === "group") v = v.replace(/\b(on|off|nn|vn)\b/gi, (w) => w.toUpperCase());
     if (x.type === "time") v = tidyTime(v);
     if (x.key === "people" && /^0+$/.test(v)) v = "";
     const wrong =
-      (!v && x.required) ||
+      (!v && x.required && !(cargo && x.key === "people")) ||
+      (x.key === "end" && v === f.time) ||
       (v &&
         ((x.type === "number" && !/^[1-9]\d{0,2}$/.test(v)) ||
           (x.type === "date" && (!/^\d{4}-\d\d-\d\d$/.test(v) || Number.isNaN(Date.parse(v)))) ||
           (x.type === "time" && !/^([01]\d|2[0-3]):[0-5]\d$/.test(v))));
     if (wrong) return { bad: x };
+    if (x.type === "vehicle") v = vehicleName(v);
     if (v || !x.old) f[x.key] = v;
   }
   return { f };

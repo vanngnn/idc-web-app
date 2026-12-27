@@ -259,6 +259,14 @@ export function SignerForm({ l, jobId, kind, line, known, onClose }: { l: L; job
 function RankPick({ l, value, hint, onChange }: { l: L; value: string; hint: string; onChange: (v: string) => void }) {
   return (
     <Pick label={l("Chức danh", "Rank")} value={value} onChange={onChange}>
+      <RankOptions value={value} hint={hint} />
+    </Pick>
+  );
+}
+
+export function RankOptions({ value, hint }: { value: string; hint: string }) {
+  return (
+    <>
       <option value="">{hint}</option>
       {value && !RANKS.some(([, r]) => r.includes(value)) && <option>{value}</option>}
       {RANKS.map(([group, list]) => (
@@ -266,7 +274,7 @@ function RankPick({ l, value, hint, onChange }: { l: L; value: string; hint: str
           {list.map((r) => <option key={r}>{r}</option>)}
         </optgroup>
       ))}
-    </Pick>
+    </>
   );
 }
 

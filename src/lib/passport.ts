@@ -137,11 +137,11 @@ function nameOf(row: string, nationality: string, page: string[], lines: string[
 }
 
 const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
-/** Every date printed on the page. */
+/** Every date printed on the page; the month may be in two languages, as in "12 JAN /JAN 20". */
 function dates(text: string) {
   const out: { at: number; day: string }[] = [];
   for (const m of text.matchAll(/\b(\d{1,2})\s?[\/.\- ]\s?(\d{1,2})\s?[\/.\- ]\s?((?:19|20)\d{2})\b/g)) out.push({ at: m.index, day: real(Number(m[3]), Number(m[2]), Number(m[1])) });
-  for (const m of text.matchAll(/\b(\d{1,2})\s?[\/.\- ]?\s?(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*\.?\s?[\/.\- ]?\s?((?:19|20)?\d{2})\b/g)) {
+  for (const m of text.matchAll(/\b(\d{1,2})\s?[\/.\- ]?\s?(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*\.?(?:\s?\/\s?\p{L}{3,5}\.?)?\s?[\/.\- ]?\s?((?:19|20)?\d{2})\b/gu)) {
     const y = Number(m[3]);
     out.push({ at: m.index, day: real(y < 100 ? (y > 60 ? 1900 : 2000) + y : y, MONTHS.indexOf(m[2]) + 1, Number(m[1])) });
   }

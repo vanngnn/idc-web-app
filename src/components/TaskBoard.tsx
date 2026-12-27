@@ -14,21 +14,18 @@ import type { TaskStatus } from "@/db/schema";
 
 const COLUMNS: TaskStatus[] = ["TODO", "IN_PROGRESS", "REVIEW", "DONE"];
 
-export function Board({
+export function TaskBoard({
   lang,
-  tasks: initial,
+  tasks,
   options,
   today,
-  hideDone,
 }: {
   lang: Lang;
   tasks: TaskLite[];
   options: TaskFormOptions;
   today: string;
-  hideDone: boolean;
 }) {
   const t = translator(lang);
-  const [query, setQuery] = useState("");
   const [dragId, setDragId] = useState<string | null>(null);
   const [over, setOver] = useState<TaskStatus | null>(null);
   const [editing, setEditing] = useState<TaskLite | null>(null);
@@ -37,18 +34,6 @@ export function Board({
 
   const name = (list: { id: string; name: string }[], id: string | null) =>
     id ? list.find((x) => x.id === id)?.name : undefined;
-
-  const tasks = initial.filter((x) =>
-    [
-      x.title,
-      x.description,
-      name(options.jobs, x.jobId),
-      name(options.users, x.assigneeId),
-    ]
-      .join(" ")
-      .toLowerCase()
-      .includes(query.trim().toLowerCase()),
-  );
 
   const move = (id: string, status: TaskStatus) => {
     if (
@@ -67,23 +52,13 @@ export function Board({
     });
   };
 
-  const cols = hideDone ? COLUMNS.filter((c) => c !== "DONE") : COLUMNS;
-
   return (
     <>
-      <input
-        type="search"
-        className="input max-w-md"
-        aria-label={t("c.search")}
-        placeholder={t("task.find")}
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-      />
       {error && <p className="error">{error}</p>}
       <div
-        className={`grid gap-4 md:grid-cols-2 ${hideDone ? "xl:grid-cols-3" : "xl:grid-cols-4"}`}
+        className="grid gap-4 md:grid-cols-2 xl:grid-cols-4"
       >
-        {cols.map((col) => {
+        {COLUMNS.map((col) => {
           const items = tasks.filter((x) => x.status === col);
           return (
             <section

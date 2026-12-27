@@ -5,15 +5,16 @@ import { useRouter } from "next/navigation";
 import { saveCrewTrip } from "@/actions/crew";
 import { TRIP_FIELDS, cleanTrip, tidyTime, type CrewLine, type TripField } from "@/lib/crew";
 import { Modal } from "../Modal";
+import { CarPicker } from "../cars/CarPicker";
+import { overnight, type Fleet } from "@/lib/cars";
 import { DatePick, caption, focus } from "../ServiceFormParts";
 import { Pick, RED_TEXT, field, type L } from "../stock/kit";
 import { VendorInput } from "../VendorInput";
 
 /** "Thêm lịch trình"; with `line` it edits that trip. */
-export function ScheduleForm({ l, jobId, line, vehicles, users, onClose }: { l: L; jobId: string; line: CrewLine | null; vehicles: string[]; users: { id: string; name: string }[]; onClose: () => void }) {
+export function ScheduleForm({ l, jobId, cargo = false, date = "", line, fleet, users, onClose }: { l: L; jobId: string; /** for a dunnage or spare parts order */ cargo?: boolean; /** day a new trip starts with */ date?: string; line: CrewLine | null; fleet: Fleet; users: { id: string; name: string }[]; onClose: () => void }) {
   const router = useRouter();
-  const [f, setF] = useState<Record<string, string>>(line?.f ?? {});
-  const [typing, setTyping] = useState(false);
+  const [f, setF] = useState<Record<string, string>>(line?.f ?? { date });
   const [changed, setChanged] = useState(false);
   const [bad, setBad] = useState("");
   const [error, setError] = useState("");
@@ -28,10 +29,11 @@ export function ScheduleForm({ l, jobId, line, vehicles, users, onClose }: { l: 
   };
 
   const save = async () => {
-    const clean = cleanTrip((key) => f[key] ?? "");
+    const clean = cleanTrip((key) => f[key] ?? "", false, cargo);
     if ("bad" in clean) {
       const name = l(clean.bad.vi, clean.bad.en).replace(/ \(.*\)$/, "").toLowerCase();
       setBad(clean.bad.key);
+      if (clean.bad.key === "end" && f.end?.trim() && tidyTime(f.end) === tidyTime(f.time ?? "")) return setError(l("Giờ kết thúc phải khác giờ đón", "The end time must differ from the pick-up time"));
       return setError(f[clean.bad.key]?.trim() ? l(`Kiểm tra lại ${name}`, `Check ${name}`) : l(`Nhập ${name}`, `Enter ${name}`));
     }
     setSaving(true);
@@ -58,24 +60,7 @@ export function ScheduleForm({ l, jobId, line, vehicles, users, onClose }: { l: 
           {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
         </Pick>
       );
-    if (x.type === "vehicle")
-      return (
-        <div className="space-y-2">
-          <Pick
-            label={name}
-            value={typing ? "+" : v}
-            onChange={(n) => {
-              setTyping(n === "+");
-              set(x.key, n === "+" ? "" : n);
-            }}
-          >
-            <option value="">{l("Chưa xếp xe", "No vehicle yet")}</option>
-            {[...new Set([...vehicles, ...(v && !typing ? [v] : [])])].map((c) => <option key={c}>{c}</option>)}
-            <option value="+">{l("Nhập xe khác…", "Enter another vehicle…")}</option>
-          </Pick>
-          {typing && <input autoFocus className={look} value={v} aria-label={l("Xe khác", "Another vehicle")} placeholder={l("Biển số hoặc loại xe", "Plate or type")} maxLength={200} onChange={(e) => set(x.key, e.target.value)} />}
-        </div>
-      );
+    if (x.type === "vehicle") return <CarPicker l={l} value={v} onChange={(n) => set(x.key, n)} trip={f} id={line?.id ?? ""} fleet={fleet} />;
     return (
       <input
         className={look}
@@ -106,7 +91,7 @@ export function ScheduleForm({ l, jobId, line, vehicles, users, onClose }: { l: 
           {TRIP_FIELDS
             .filter((x) => !x.old || line?.f[x.key])
             .map((x) => {
-              const name = l(x.vi, x.en) + (x.required ? " *" : "");
+              const name = l(x.vi, x.en) + (x.required && !(cargo && x.key === "people") ? " *" : "");
               const wide = x.wide ? "sm:col-span-2" : "";
               if (x.type === "date")
                 return (
@@ -114,8 +99,8 @@ export function ScheduleForm({ l, jobId, line, vehicles, users, onClose }: { l: 
                     <DatePick name="" label={name} placeholder={l("Chọn ngày", "Choose a date")} value={f[x.key] ?? ""} onChange={(n) => set(x.key, n)} />
                   </div>
                 );
-              if (x.type === "vehicle" || x.type === "pic") return <div key={x.key}><span className={caption}>{name}</span>{input(x)}</div>;
-              return <label key={x.key} className={`block min-w-0 ${wide}`}><span className={caption}>{name}</span>{input(x)}</label>;
+              if (x.type === "vehicle" || x.type === "pic") return <div key={x.key} className={wide}><span className={caption}>{name}</span>{input(x)}</div>;
+              return <label key={x.key} className={`block min-w-0 ${wide}`}><span className={caption}>{name}</span>{input(x)}{x.key === "end" && overnight(f) && <span className="muted mt-1 block">{l("Kết thúc vào ngày hôm sau.", "Ends on the next day.")}</span>}</label>;
             })}
         </div>
         <datalist id="crew-groups">

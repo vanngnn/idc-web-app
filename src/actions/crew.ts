@@ -6,12 +6,14 @@ import { requireUser, canEditJobDept } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { getLang } from "@/lib/i18n-server";
 import { detailValues } from "@/lib/workspace";
+import { TRIP_SERVICES } from "@/lib/cars";
+import { carBusy } from "@/lib/carsServer";
 import { storeJobFile } from "@/lib/storage";
-import { INVOICE_FOLDER, PASSPORT_FOLDER, cleanPerson, cleanTrip, crewLines, withCrewLine, withPerson, withoutPerson, type CrewLine, type SignerKind } from "@/lib/crew";
+import { INVOICE_FOLDER, PASSPORT_FOLDER, cleanPerson, cleanTrip, crewLines, withCrewLine, withPerson, withoutPerson, vehicleName, RANKS, type CrewLine, type SignerKind } from "@/lib/crew";
 
 export type CrewResult = { ok?: boolean; error?: string };
 
-/** Adds a trip to a crew change, or changes the one with this id. */
+/** Adds a trip to a crew change (or to a dunnage or spare parts order), or changes the one with this id. */
 export async function saveCrewTrip(jobId: string, id: string, sent: Record<string, unknown>): Promise<CrewResult> {
   return changeTrips(jobId, id, sent ?? {});
 }
@@ -23,15 +25,20 @@ async function changeTrips(jobId: string, id: string, sent: Record<string, unkno
   const result: CrewResult = await db.transaction(async () => {
     // read inside the transaction, so two people adding at once don't overwrite each other
     const job = await first(db.select().from(t.jobs).where(eq(t.jobs.id, String(jobId))));
-    if (!job || job.service !== "CC" || !canEditJobDept(u, job.departmentId)) return denied;
+    if (!job || !TRIP_SERVICES.includes(job.service ?? "") || !canEditJobDept(u, job.departmentId)) return denied;
     const values = detailValues(job.instructions),
       old = id ? crewLines("trips", values).find((x) => x.id === id) : undefined;
     if ((id || !sent) && !old) return { error: vi ? "Chuyến này không còn nữa. Tải lại trang." : "This trip no longer exists. Reload the page." };
     let line: CrewLine | null = null;
     if (sent) {
-      const clean = cleanTrip((key) => (typeof sent[key] === "string" ? sent[key] : ""));
+      const clean = cleanTrip((key) => (typeof sent[key] === "string" ? sent[key] : ""), false, job.service !== "CC");
       if ("bad" in clean) return { error: vi ? `Kiểm tra lại: ${clean.bad.vi}` : `Check this field: ${clean.bad.en}` };
       if (clean.f.pic && clean.f.pic !== old?.f.pic && !(await first(db.select({ id: t.users.id }).from(t.users).where(and(eq(t.users.id, clean.f.pic), eq(t.users.active, true)))))) return { error: vi ? "Dữ liệu không hợp lệ" : "Invalid data" };
+      // an older clash doesn't stop changes to the rest of the trip
+      if (!old || ["vehicle", "date", "time", "end"].some((k) => (k === "vehicle" ? vehicleName(old.f[k]) : old.f[k] ?? "") !== clean.f[k])) {
+        const busy = await carBusy(u, vi, old?.id ?? "", clean.f);
+        if (busy) return { error: busy };
+      }
       line = { id: old?.id ?? crypto.randomUUID(), crew: old?.crew ?? [], f: clean.f };
     }
     await db.update(t.jobs).set({ instructions: JSON.stringify(withCrewLine(values, "trips", line?.id ?? id, line)) }).where(eq(t.jobs.id, job.id));
@@ -115,6 +122,24 @@ export async function savePeople(jobId: string, kind: SignerKind, people: Person
       const [what, text] = x.split("|");
       await audit(u.id, what, "Job", text, job.id);
     }
+    return { ok: true };
+  });
+  if (result.ok) revalidatePath("/", "layout");
+  return result;
+}
+
+/** Changes only someone's rank, from the list itself. */
+export async function setRank(jobId: string, kind: SignerKind, id: string, rank: string): Promise<CrewResult> {
+  const { u, vi, denied } = await editableCrew(jobId);
+  if (!(kind in LIST) || (rank && !RANKS.some(([, r]) => r.includes(rank)))) return { error: vi ? "Dữ liệu không hợp lệ" : "Invalid data" };
+  const result: CrewResult = await db.transaction(async () => {
+    const job = await first(db.select().from(t.jobs).where(eq(t.jobs.id, jobId)));
+    if (!job || job.service !== "CC" || !canEditJobDept(u, job.departmentId)) return denied;
+    const values = detailValues(job.instructions),
+      old = crewLines(kind, values).find((x) => x.id === id && x.f.name);
+    if (!old) return { error: vi ? "Người này không còn trong danh sách. Tải lại trang." : "This person is no longer on the list. Reload the page." };
+    await db.update(t.jobs).set({ instructions: JSON.stringify(withCrewLine(values, kind, id, { ...old, f: { ...old.f, rank } })) }).where(eq(t.jobs.id, job.id));
+    await audit(u.id, "crew.update", "Job", `${job.code} / ${LIST[kind]} / ${old.f.name}: rank ${old.f.rank || "-"} -> ${rank || "-"}`, job.id);
     return { ok: true };
   });
   if (result.ok) revalidatePath("/", "layout");

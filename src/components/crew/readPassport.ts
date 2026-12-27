@@ -24,7 +24,8 @@ async function pictures(file: File): Promise<HTMLCanvasElement[]> {
   };
   if (file.type !== "application/pdf") {
     const img = await createImageBitmap(file);
-    const s = Math.min(3, 2200 / Math.max(img.width, img.height));
+    const long = Math.max(img.width, img.height),
+      s = Math.min(3, Math.max(2200 / long, Math.min(1, 2800 / long)));
     const [c, g] = canvas(img.width * s, img.height * s);
     g.drawImage(img, 0, 0, c.width, c.height);
     img.close();
@@ -44,51 +45,153 @@ async function pictures(file: File): Promise<HTMLCanvasElement[]> {
   return out;
 }
 
-function turned(c: HTMLCanvasElement, quarter: number) {
-  if (!quarter) return c;
+/** The picture turned clockwise, on a canvas that still holds all of it. */
+function turned(c: HTMLCanvasElement, degrees: number) {
+  if (!degrees) return c;
   const o = document.createElement("canvas"),
-    side = quarter % 2;
-  o.width = side ? c.height : c.width;
-  o.height = side ? c.width : c.height;
+    a = (degrees * Math.PI) / 180,
+    sin = Math.abs(Math.sin(a)),
+    cos = Math.abs(Math.cos(a));
+  o.width = Math.round(c.width * cos + c.height * sin);
+  o.height = Math.round(c.width * sin + c.height * cos);
   const g = o.getContext("2d")!;
+  g.fillStyle = "#fff";
+  g.fillRect(0, 0, o.width, o.height);
   g.translate(o.width / 2, o.height / 2);
-  g.rotate((quarter * Math.PI) / 2);
+  g.rotate(a);
   g.drawImage(c, -c.width / 2, -c.height / 2);
   return o;
+}
+
+/** How far the lines of print slope, in degrees: at the right angle they fall into the sharpest rows. */
+function tilt(c: HTMLCanvasElement) {
+  const s = 700 / Math.max(c.width, c.height),
+    o = document.createElement("canvas"),
+    w = (o.width = Math.round(c.width * s)),
+    h = (o.height = Math.round(c.height * s)),
+    g = o.getContext("2d", { willReadFrequently: true })!;
+  g.imageSmoothingQuality = "high";
+  g.drawImage(c, 0, 0, w, h);
+  const d = g.getImageData(0, 0, w, h).data,
+    grey = (x: number, y: number) => d[(y * w + x) * 4] * 0.3 + d[(y * w + x) * 4 + 1] * 0.6 + d[(y * w + x) * 4 + 2] * 0.1;
+  const marks: [number, number, number][] = [];
+  for (let y = 1; y < h - 1; y++)
+    for (let x = 1; x < w - 1; x++) {
+      const e = Math.abs(grey(x + 1, y) - grey(x - 1, y)) + Math.abs(grey(x, y + 1) - grey(x, y - 1));
+      if (e > 40) marks.push([x - w / 2, y - h / 2, Math.min(e, 120)]);
+    }
+  const sharp = (degrees: number) => {
+    const a = (degrees * Math.PI) / 180,
+      sin = Math.sin(a),
+      cos = Math.cos(a);
+    let best = 0;
+    // print may run along the picture or across it
+    for (const across of [false, true]) {
+      const rows = new Float64Array(2 * (w + h));
+      for (const [x, y, e] of marks) rows[Math.round((across ? x * cos + y * sin : y * cos - x * sin) + w + h)] += e;
+      let n = 0;
+      for (let i = 1; i < rows.length; i++) n += (rows[i] - rows[i - 1]) ** 2;
+      best = Math.max(best, n);
+    }
+    return best;
+  };
+  let at = 0,
+    top = sharp(0) * 1.02;
+  const attempt = (x: number) => {
+    const n = sharp(x);
+    if (n > top) [top, at] = [n, x];
+  };
+  for (let x = -30; x <= 30; x++) attempt(x);
+  const near = at;
+  for (const x of [-0.5, 0.5]) attempt(near + x);
+  return at;
 }
 
 const MRZ_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<";
 type Box = { x0: number; y0: number; x1: number; y1: number };
 
-async function readPage(w: Worker, page: HTMLCanvasElement): Promise<PassportRead[]> {
-  // most scans are upright; the others are tried only when nothing was found
-  for (const quarter of [0, 1, 3, 2]) {
-    const c = turned(page, quarter);
-    await w.setParameters({ tessedit_char_whitelist: "", tessedit_pageseg_mode: "3" as never });
-    const { data } = await w.recognize(c, {}, { text: true, blocks: true });
+const packed = (s: string) => s.replace(/\s/g, "");
+/** Is everything the two lines hold certain? */
+const settled = (found: PassportRead[]) => found.length > 0 && found.every((x) => !x.check.some((k) => k === "name" || k === "passport" || k === "dob" || k === "expires" || k === "sex"));
+
+/** Everything written on the page: its text, how well it could be read, how far its lines slope, and the two lines if they stand out. */
+async function look(w: Worker, c: HTMLCanvasElement) {
+  await w.setParameters({ tessedit_char_whitelist: "", tessedit_pageseg_mode: "3" as never });
+  const { data } = await w.recognize(c, {}, { text: true, blocks: true });
+  const lines = (data.blocks ?? []).flatMap((b) => b.paragraphs.flatMap((p) => p.lines));
+  const clear = lines.filter((x) => x.confidence > 45 && x.bbox.x1 - x.bbox.x0 > c.width / 12);
+  const slopes = clear.map((x) => (Math.atan2(x.baseline.y1 - x.baseline.y0, x.baseline.x1 - x.baseline.x0) * 180) / Math.PI).sort((a, b) => a - b);
+  return {
+    text: data.text,
+    score: clear.reduce((n, x) => n + x.confidence * packed(x.text).length, 0),
+    slope: slopes[slopes.length >> 1] ?? 0,
+    strips: groups(lines.filter((x) => packed(x.text).length >= 26 && (/[<«]{2}/.test(x.text) || /\d{6}.{1,2}[MF<]\d{6}/.test(packed(x.text)))).map((x) => x.bbox)),
+  };
+}
+
+/** The two lines alone, enlarged, with only the characters they can hold. A page that isn't flat is read at a few angles. */
+async function readStrip(w: Worker, c: HTMLCanvasElement, box: Box, text: string, found: PassportRead[]) {
+  const pad = (box.y1 - box.y0) * 0.25 + 8,
+    x0 = Math.max(0, box.x0 - pad * 2),
+    y0 = Math.max(0, box.y0 - pad),
+    wide = Math.min(c.width, box.x1 + pad * 2) - x0,
+    high = Math.min(c.height, box.y1 + pad) - y0,
+    s = 1700 / wide;
+  await w.setParameters({ tessedit_char_whitelist: MRZ_CHARS, tessedit_pageseg_mode: "6" as never });
+  for (const angle of [0, 1.5, -1.5, 0.75, -0.75]) {
+    const o = document.createElement("canvas");
+    o.width = 1740;
+    o.height = Math.round(high * s) + 40;
+    const g = o.getContext("2d")!;
+    g.fillStyle = "#fff";
+    g.fillRect(0, 0, o.width, o.height);
+    g.filter = "grayscale(1) contrast(1.4)";
+    g.translate(o.width / 2, o.height / 2);
+    g.rotate((angle * Math.PI) / 180);
+    g.drawImage(c, x0, y0, wide, high, -850, (-high * s) / 2, 1700, high * s);
+    found = joinReads(found, findPassports((await w.recognize(o)).data.text, text));
+    if (settled(found)) break;
+  }
+  return found;
+}
+
+/** Looks for the two lines from the bottom up, for pages where they weren't recognised as text. */
+async function search(w: Worker, c: HTMLCanvasElement): Promise<Box[]> {
+  await w.setParameters({ tessedit_char_whitelist: MRZ_CHARS, tessedit_pageseg_mode: "6" as never });
+  const high = Math.round(c.height * 0.18);
+  for (let y = c.height - high; y > -high / 2; y -= Math.round(high * 0.6)) {
+    const top = Math.max(0, y),
+      o = document.createElement("canvas");
+    o.width = c.width;
+    o.height = high;
+    o.getContext("2d")!.drawImage(c, 0, -top);
+    const { data } = await w.recognize(o, {}, { text: true, blocks: true });
     const lines = (data.blocks ?? []).flatMap((b) => b.paragraphs.flatMap((p) => p.lines));
-    const strips = lines.filter((x) => x.text.replace(/\s/g, "").length >= 26 && (/[<«]{2}/.test(x.text) || /\d{6}.{1,2}[MF<]\d{6}/.test(x.text.replace(/\s/g, "")))).map((x) => x.bbox);
-    let best = findPassports(data.text);
-    for (const box of groups(strips)) {
-      // the two lines alone, enlarged, with only the characters they can hold
-      const pad = (box.y1 - box.y0) * 0.25 + 8,
-        x0 = Math.max(0, box.x0 - pad * 2),
-        y0 = Math.max(0, box.y0 - pad),
-        wide = Math.min(c.width, box.x1 + pad * 2) - x0,
-        high = Math.min(c.height, box.y1 + pad) - y0,
-        s = 1700 / wide;
-      const o = document.createElement("canvas");
-      o.width = 1740;
-      o.height = Math.round(high * s) + 40;
-      const g = o.getContext("2d")!;
-      g.fillStyle = "#fff";
-      g.fillRect(0, 0, o.width, o.height);
-      g.filter = "grayscale(1) contrast(1.4)";
-      g.drawImage(c, x0, y0, wide, high, 20, 20, 1700, high * s);
-      await w.setParameters({ tessedit_char_whitelist: MRZ_CHARS, tessedit_pageseg_mode: "6" as never });
-      best = joinReads(best, findPassports((await w.recognize(o)).data.text, data.text));
-    }
-    if (best.length) return best;
+    const hits = lines.filter((x) => packed(x.text).length >= 28 && (/<{3}/.test(packed(x.text)) || /\d{6}.[MF<]\d{6}/.test(packed(x.text)) || /^.{0,3}P[A-Z<].*<</.test(packed(x.text))));
+    if (hits.length) return groups(hits.map(({ bbox: b }) => ({ x0: b.x0, x1: b.x1, y0: b.y0 + top, y1: b.y1 + top })));
+  }
+  return [];
+}
+
+async function readPage(w: Worker, page: HTMLCanvasElement): Promise<PassportRead[]> {
+  const straight = turned(page, -tilt(page));
+  const seen: { degrees: number; score: number }[] = [];
+  // most scans are upright; the others are tried only when nothing was found
+  for (const quarter of [0, 90, 270, 180]) {
+    const c = turned(straight, quarter),
+      x = await look(w, c);
+    let found = findPassports(x.text);
+    for (const box of x.strips) found = await readStrip(w, c, box, x.text, found);
+    if (found.length) return found;
+    seen.push({ degrees: quarter - (Math.abs(x.slope) < 20 ? x.slope : 0), score: x.score });
+  }
+  // the two lines didn't stand out: straightened once more by the slope of the words, then searched for them
+  for (const { degrees } of seen.sort((a, b) => b.score - a.score).slice(0, 2)) {
+    const c = turned(straight, degrees),
+      x = await look(w, c);
+    let found = findPassports(x.text);
+    for (const box of x.strips.length ? x.strips : await search(w, c)) found = await readStrip(w, c, box, x.text, found);
+    if (found.length) return found;
   }
   return [];
 }

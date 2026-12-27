@@ -21,8 +21,8 @@ const STATUSES: TaskStatus[] = ["TODO", "IN_PROGRESS", "REVIEW", "DONE"];
 
 function revalidate(jobId?: string | null) {
   revalidatePath("/reports");
-  revalidatePath("/board");
-  revalidatePath("/my-tasks");
+  revalidatePath("/tasks");
+  revalidatePath("/allocation");
   revalidatePath("/dashboard");
   if (jobId) revalidatePath(`/jobs/${jobId}`);
 }

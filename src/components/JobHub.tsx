@@ -40,7 +40,8 @@ import { DunnagePanel } from "./DunnagePanel";
 import { boatStock } from "@/lib/stockServer";
 import { deliveriesOf, fulfilment, materialsOf, sortDeliveries } from "@/lib/dunnage";
 import { CrewChangePanel } from "./CrewChangePanel";
-import { INVOICE_FOLDER, VEHICLES, vehicleName, crewLines, hidePersonal, withoutLostFiles } from "@/lib/crew";
+import { loadFleetUse } from "@/lib/carsServer";
+import { INVOICE_FOLDER, hidePersonal, withoutLostFiles } from "@/lib/crew";
 import { CrewInvoices } from "./crew/CrewInvoices";
 import { crewInvoices, hasTrip, openTrip } from "@/lib/tripServer";
 import { jobPath, ordersOf } from "@/lib/jobPath";
@@ -117,9 +118,6 @@ export async function JobHub({
   const ship = findVessel(fleet?.vessels ?? [], j.vesselName),
     shipOwner = fleet?.owners.find((o) => (written ? nameKey(o.code) === nameKey(written) || nameKey(o.name) === nameKey(written) : o.id === ship?.ownerId)),
     ownerName = written || shipOwner?.code;
-  const vehicles = cc
-    ? [...new Set([...VEHICLES, ...all.filter((x) => x.service === "CC").flatMap((x) => crewLines("trips", detailValues(x.instructions)).map((c) => vehicleName(c.f.vehicle)))])].filter(Boolean)
-    : [];
   const l = (a: string, b: string) => (vi ? a : b);
   const place: [string, React.ReactNode][] = [
     [tr("f.port"), j.port || voyage.port],
@@ -252,8 +250,8 @@ export async function JobHub({
       {dn && (tab === "materials" || tab === "deliveries") && (
         <DunnagePanel lang={lang} jobId={j.id} tab={tab} values={values} canEdit={edit} catalogue={await boatStock()} />
       )}
-      {cc && (tab === "crew" || tab === "schedule") && (
-        <CrewChangePanel lang={lang} jobId={j.id} tab={tab} values={edit ? values : hidePersonal(values)} vehicles={vehicles} users={opts.users.map((x) => ({ id: x.id, name: x.name }))} canEdit={edit} />
+      {((cc && tab === "crew") || (j.service !== "AGY" && tab === "schedule")) && (
+        <CrewChangePanel lang={lang} jobId={j.id} code={j.code} tab={tab} values={edit ? values : hidePersonal(values)} fleet={tab === "schedule" ? await loadFleetUse(u) : { uses: [], repairs: [] }} users={opts.users.map((x) => ({ id: x.id, name: x.name }))} canEdit={edit} cargo={!cc} add={sp.add} />
       )}
       {cc && tab === "invoices" && (
         <CrewInvoices

@@ -1,11 +1,10 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { db, t } from "@/db";
 import {
   requireUser,
   canByCode,
   canViewOtherServices,
-  canEditJobDept,
 } from "@/lib/auth";
 import { getT } from "@/lib/i18n-server";
 import { portfolio, financeAccess, approver } from "@/lib/portfolio";
@@ -21,8 +20,6 @@ import { loadVisibleTasks, byDue } from "@/lib/taskQueries";
 import { formOptions } from "@/lib/options";
 import { runs } from "@/lib/today";
 import { todayIso, addDaysIso, fmtDate } from "@/lib/format";
-import { TaskFormButton } from "@/components/TaskForm";
-import { JobFormButton } from "@/components/JobForm";
 import { TaskList } from "@/components/TaskList";
 import { Ledger } from "@/components/Ledger";
 import { Month } from "@/components/Month";
@@ -42,16 +39,17 @@ export default async function Page({
     vi = lang === "vi",
     name = (key: string) => label(lang, key);
   const clients = canViewOtherServices(u);
+  // the old task pages are now views of one page
+  if (k === "my-tasks") redirect("/tasks" + (sp.done ? "?who=mine&state=any" : ""));
+  if (k === "board") redirect(`/tasks?view=board&who=${sp.who === "me" ? "mine" : "all"}${sp.dept ? "&dept=" + encodeURIComponent(sp.dept) : ""}`);
+  if (k === "calendar") redirect("/tasks?view=calendar&who=all");
   if (
     ![
       "services",
       "notifications",
-      "tasks",
-      "allocation",
       "employees",
       "workload",
       "search",
-      "calendar",
       "schedule",
       "documents",
     ].includes(k)
@@ -90,18 +88,6 @@ export default async function Page({
         opts.users.find((a) => a.id === x.assigneeId)?.name,
         opts.jobs.find((a) => a.id === x.jobId)?.name,
       ) &&
-      (!sp.id || x.id === sp.id) &&
-      (!sp.owner || x.assigneeId === sp.owner) &&
-      (!sp.dept || x.departmentId === sp.dept) &&
-      (!sp.state ||
-        x.status === sp.state ||
-        (sp.state === "open" && x.status !== "DONE") ||
-        (sp.state === "late" &&
-          x.status !== "DONE" &&
-          x.dueDate &&
-          x.dueDate < today) ||
-        (sp.state === "today" && x.status !== "DONE" && x.dueDate === today) ||
-        (sp.state === "free" && !x.assigneeId && x.status !== "DONE")) &&
       (k !== "notifications" ||
         (x.assigneeId === u.id &&
           x.status !== "DONE" &&
@@ -115,11 +101,8 @@ export default async function Page({
     <div className="stack">
       <div className="row">
         <h1 className="h1">{name(k)}</h1>
-        {["tasks", "calendar", "allocation"].includes(k) && (
-          <TaskFormButton lang={lang} options={opts} label={tr("task.add")} />
-        )}
       </div>
-      {["tasks", "allocation", "search", "documents"].includes(k) && (
+      {["search", "documents"].includes(k) && (
         <form className="flex flex-wrap gap-2">
           <input
             className="input max-w-xs"
@@ -127,40 +110,6 @@ export default async function Page({
             placeholder={tr("c.search")}
             defaultValue={q}
           />
-          {["tasks", "allocation"].includes(k) && (
-            <>
-              <select
-                className="input w-auto"
-                defaultValue={sp.state}
-                name="state"
-              >
-                <option value="">{tr("job.status")}</option>
-                <option value="open">{vi ? "Chưa xong" : "Pending"}</option>
-                <option value="today">{vi ? "Hạn hôm nay" : "Due today"}</option>
-                <option value="late">{tr("task.overdue")}</option>
-                <option value="free">{tr("c.unassigned")}</option>
-                {(["TODO", "IN_PROGRESS", "REVIEW", "DONE"] as const).map(
-                  (s) => (
-                    <option key={s} value={s}>
-                      {tr(`ts.${s}`)}
-                    </option>
-                  ),
-                )}
-              </select>
-              <select
-                className="input w-auto"
-                name="dept"
-                defaultValue={sp.dept}
-              >
-                <option value="">{tr("job.dept")}</option>
-                {opts.departments.map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.name}
-                  </option>
-                ))}
-              </select>
-            </>
-          )}
           <button className="btn">{tr("c.filter")}</button>
         </form>
       )}
@@ -201,18 +150,12 @@ export default async function Page({
             ))}
         </div>
       )}
-      {["schedule", "calendar"].includes(k) && (
+      {k === "schedule" && (
         <Month
           month={month}
           vi={vi}
           items={
-            k === "calendar"
-              ? tasks.map((x) => ({
-                  title: x.title,
-                  date: x.dueDate,
-                  href: "/tasks?id=" + x.id,
-                }))
-              : jobs.filter(active).flatMap((j) =>
+            jobs.filter(active).flatMap((j) =>
                   [j.eta, j.etd].map((date, i) => ({
                     title: j.code + " · " + (i ? "ETD" : "ETA") + " " + j.title,
                     date,
@@ -222,7 +165,7 @@ export default async function Page({
           }
         />
       )}
-      {["search", "allocation"].includes(k) && (
+      {k === "search" && (
         <section className="card stack">
           <h2 className="section-title">
             {name("jobs")} · {found.length}
@@ -234,16 +177,6 @@ export default async function Page({
               </Link>
               {opts.users.find((x) => x.id === j.assigneeId)?.name ||
                 tr("c.unassigned")}
-              {k === "allocation" && canEditJobDept(u, j.departmentId) && (
-                <JobFormButton
-                  {...opts}
-                  lang={lang}
-                  job={j}
-                  master={jobs.find((p) => p.id === j.masterId)}
-                  label={tr("c.edit")}
-                  className="btn btn-sm"
-                />
-              )}
             </div>
           ))}
         </section>
@@ -297,7 +230,7 @@ export default async function Page({
             ))}
         </section>
       )}
-      {["search", "allocation", "tasks", "notifications"].includes(k) && (
+      {["search", "notifications"].includes(k) && (
         <section className="card stack">
           <h2 className="section-title">
             {name("tasks")} · {filtered.length}
@@ -402,7 +335,7 @@ export default async function Page({
                           ))}
                       </select>
                       <label>
-                        {vi ? "Số nhiệm vụ tối đa" : "Task capacity"}
+                        {vi ? "Số công việc tối đa" : "Task capacity"}
                         <input
                           name="capacity"
                           type="number"

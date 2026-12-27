@@ -3,16 +3,19 @@ export function Month({
   month,
   vi,
   items,
+  keep = "?",
 }: {
   month: string;
   vi: boolean;
   items: { date: string | null; title: string; href: string }[];
+  /** rest of the address, kept when the month changes */
+  keep?: string;
 }) {
   const [y, m] = month.split("-").map(Number),
     days = new Date(y, m, 0).getDate(),
     shift = (new Date(y, m - 1, 1).getDay() + 6) % 7;
   const href = (n: number) =>
-    "?month=" + new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7);
+    keep + (keep === "?" ? "" : "&") + "month=" + new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7);
   return (
     <section className="card stack overflow-auto">
       <div className="row">

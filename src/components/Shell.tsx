@@ -12,11 +12,9 @@ import {
   Package,
   Wrench,
   CalendarDays,
+  CarFront,
   Folder,
-  CheckSquare,
   ListChecks,
-  Columns3,
-  CalendarCheck,
   UserRoundCheck,
   ChartBar,
   Contact,
@@ -57,16 +55,14 @@ const icons: Record<string, LucideIcon> = {
   DN: Package,
   SPP: Wrench,
   schedule: CalendarDays,
+  cars: CarFront,
   documents: Folder,
   inventory: Warehouse,
   "inventory/transactions": ArrowLeftRight,
   "inventory/schedule": CalendarDays,
   "inventory/counts": ClipboardList,
   "inventory/materials": Layers,
-  tasks: CheckSquare,
-  "my-tasks": ListChecks,
-  board: Columns3,
-  calendar: CalendarCheck,
+  tasks: ListChecks,
   allocation: UserRoundCheck,
   workload: ChartBar,
   employees: Contact,
@@ -228,7 +224,7 @@ export function Shell({
         <nav className="min-h-0 flex-1 overflow-y-auto pb-3 [scrollbar-width:thin]">
           {link("dashboard")}
           {link("notifications")}
-          {group("operations", ["jobs", "services", "schedule", "documents"])}
+          {group("operations", ["jobs", "services", "schedule", "cars", "documents"])}
           {(clients || allowed.includes("AGY")) &&
             group("clients", [
               ...(clients ? ["customers"] : []),
@@ -243,7 +239,7 @@ export function Shell({
               "inventory/counts",
               "inventory/materials",
             ])}
-          {group("taskGroup", ["tasks", "my-tasks", "board", "calendar"])}
+          {group("taskGroup", ["tasks"])}
           {group("team", ["allocation", "workload", "employees"])}
           {group("staffExpenses", [
             "my-expenses",

@@ -12,13 +12,14 @@ const SHARED: Record<string, Tab> = {
   documents: ["documents", "Tài liệu", "Documents"],
   activity: ["activity", "Hoạt động", "Activity"],
 };
+const schedule: Tab = ["schedule", "Lịch trình", "Itinerary"];
 const { tasks, finance, documents, activity } = SHARED;
 /** Tabs of each service page. The first one also shows the service's details. */
 export const SERVICE_TABS: Record<Service, readonly Tab[]> = {
   AGY: [["dashboard", "Tổng quan", "Overview"], tasks, ["invoices", "Hóa đơn", "Invoices"], ["trip", "Trip Account", "Trip Account"], documents, activity],
-  CC: [["crew", "Thuyền viên", "Crew"], ["schedule", "Lịch trình", "Itinerary"], tasks, ["invoices", "Hóa đơn", "Invoices"], documents, activity],
-  DN: [["materials", "Vật tư", "Materials"], ["deliveries", "Cấp hàng", "Deliveries"], tasks, finance, documents, activity],
-  SPP: [["dashboard", "Tổng quan", "Overview"], tasks, finance, documents, activity],
+  CC: [["crew", "Thuyền viên", "Crew"], schedule, tasks, ["invoices", "Hóa đơn", "Invoices"], documents, activity],
+  DN: [["materials", "Vật tư", "Materials"], ["deliveries", "Cấp hàng", "Deliveries"], schedule, tasks, finance, documents, activity],
+  SPP: [["dashboard", "Tổng quan", "Overview"], schedule, tasks, finance, documents, activity],
 };
 const ICONS: Record<Service, typeof Ship> = { AGY: Ship, CC: Users, DN: Layers, SPP: Package };
 const rule = "border-slate-200 dark:border-slate-800";

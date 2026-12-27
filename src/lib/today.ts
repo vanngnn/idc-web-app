@@ -19,8 +19,8 @@ export function planOf<T extends Row>(jobs: T[], day: string, vi: boolean): Toda
     }
     if (job.service === "CC") {
       add(v.date, "", l("Thay thuyền viên", "Crew change"), v.terminal);
-      for (const { f } of tripLines(v)) add(f.date, f.time, l("Đưa đón", "Transport"), `${f.from} → ${f.to}`);
     }
+    for (const { f } of tripLines(v)) add(f.date, f.time, job.service === "CC" ? l("Đưa đón", "Transport") : l("Xe chở hàng", "Goods transport"), `${f.from} → ${f.to}`);
     if (job.service === "DN") {
       const list = deliveriesOf(v);
       for (const d of list) add(d.date, d.time, d.status === "done" ? l("Đã cấp vật tư", "Materials delivered") : l("Cấp vật tư", "Material delivery"), d.buoy);
