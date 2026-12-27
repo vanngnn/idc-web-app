@@ -52,11 +52,8 @@ export async function vendorActivity(u: CurrentUser, v: Vendor, all: Vendor[], v
     if (j.service === "DN" || j.service === "SPP")
       for (const x of itemsOf(j.service, values)) if (mine(x.supplier)) add(x.id, values.delivery, `${x.name}${x.quantity ? ` ${x.quantity} ${x.unit}`.trimEnd() : ""}`, j.service === "DN" ? "materials" : "");
     if (j.service === "DN") for (const d of deliveriesOf(values)) if (mine(d.boat)) add(d.id, d.date, `${l("Đò cấp hàng", "Delivery boat")} ${d.ref}`, "deliveries");
-    if (j.service === "CC") {
-      for (const x of crewLines("hotels", values)) if (mine(x.f.name)) add(x.id, x.f.checkIn || x.f.checkOut, l("Khách sạn", "Hotel"), "hotel");
-      for (const x of crewLines("trips", values)) if (mine(x.f.vendor)) add(x.id, x.f.date, `${l("Xe", "Transport")} ${x.f.from} → ${x.f.to}`, "transport");
-      for (const x of crewLines("flights", values)) if (mine(x.f.vendor)) add(x.id, x.f.date, `${l("Vé máy bay", "Flight")} ${x.f.number}`, "flights");
-    }
+    if (j.service === "CC")
+      for (const x of crewLines("trips", values)) if (mine(x.f.vendor)) add(x.id, x.f.date, `${l("Xe", "Transport")} ${x.f.from} → ${x.f.to}`, "schedule");
   }
   uses.sort((a, b) => b.date.localeCompare(a.date));
 

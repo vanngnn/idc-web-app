@@ -10,7 +10,7 @@ import {
   type TaskLite,
   type TaskFormOptions,
 } from "./TaskForm";
-import { TaskStatusBadge } from "./Badges";
+import { TASK, TaskStatusBadge } from "./Badges";
 
 export function TaskList({
   lang,
@@ -18,6 +18,7 @@ export function TaskList({
   options,
   today,
   showJob = true,
+  brief,
   emptyText,
 }: {
   lang: Lang;
@@ -25,6 +26,8 @@ export function TaskList({
   options: TaskFormOptions;
   today: string;
   showJob?: boolean;
+  /** inside one job: only the task, who, when and status */
+  brief?: boolean;
   emptyText?: string;
 }) {
   const t = translator(lang);
@@ -40,14 +43,14 @@ export function TaskList({
   return (
     <>
       <div className="overflow-x-auto">
-        <table className="table">
+        <table className={`table ${brief ? "max-sm:[&_td]:!px-1.5 max-sm:[&_th]:!px-1.5 max-sm:[&_th]:!whitespace-normal" : ""}`}>
           <thead>
             <tr>
-              <th>{t("task.name")}</th>
-              {showJob && <th>{t("task.job")}</th>}
-              <th>{t("job.dept")}</th>
-              <th>{t("job.assignee")}</th>
-              <th>{t("task.due")}</th>
+              <th>{brief ? (lang === "vi" ? "Công việc" : "Task") : t("task.name")}</th>
+              {showJob && !brief && <th>{t("task.job")}</th>}
+              {!brief && <th>{t("job.dept")}</th>}
+              <th>{brief && lang === "vi" ? "Phụ trách" : t("job.assignee")}</th>
+              <th>{brief && lang === "vi" ? "Hạn" : t("task.due")}</th>
               <th>{t("job.status")}</th>
             </tr>
           </thead>
@@ -65,7 +68,7 @@ export function TaskList({
                       {x.title}
                     </button>
                   </td>
-                  {showJob && (
+                  {showJob && !brief && (
                     <td>
                       {x.jobId && name(options.jobs, x.jobId) ? (
                         <Link className="link" href={`/jobs/${x.jobId}`}>
@@ -76,9 +79,9 @@ export function TaskList({
                       )}
                     </td>
                   )}
-                  <td>{name(options.departments, x.departmentId) ?? "—"}</td>
+                  {!brief && <td>{name(options.departments, x.departmentId) ?? "—"}</td>}
                   <td>
-                    {name(options.users, x.assigneeId) ?? t("c.unassigned")}
+                    {(brief ? name(options.users, x.assigneeId)?.replace(/ \([^()]*\)$/, "") : name(options.users, x.assigneeId)) ?? t("c.unassigned")}
                   </td>
                   <td
                     className={`whitespace-nowrap ${overdue ? "font-semibold text-red-600 dark:text-red-400" : ""}`}
@@ -87,7 +90,7 @@ export function TaskList({
                   </td>
                   <td>
                     {x.movable ? (
-                      <TaskStatusControl task={x} lang={lang} />
+                      <TaskStatusControl task={x} lang={lang} tone={brief ? TASK[x.status] : undefined} />
                     ) : (
                       <TaskStatusBadge status={x.status} lang={lang} />
                     )}

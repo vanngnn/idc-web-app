@@ -14,7 +14,9 @@ const crc32 = (b: Buffer) => {
 const esc = (s: string) => s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const column = (i: number): string => (i >= 26 ? column(Math.floor(i / 26) - 1) : "") + String.fromCharCode(65 + (i % 26));
 
-export function xlsx(sheet: string, rows: (string | number)[][], widths: number[]): Buffer {
+/** `bold`: rows in bold, from 0. A cell can be a link with the text to show. */
+export function xlsx(sheet: string, rows: (string | number | { href: string; text: string })[][], widths: number[], bold: number[] = [0]): Buffer {
+  const quoted = (s: string) => esc(`"${s.replace(/"/g, '""')}"`);
   const ns = "http://schemas.openxmlformats.org";
   const head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
   const cells = rows
@@ -22,7 +24,8 @@ export function xlsx(sheet: string, rows: (string | number)[][], widths: number[
       (r, y) =>
         `<row r="${y + 1}">${r
           .map((v, x) => {
-            const at = `r="${column(x)}${y + 1}"${y === 0 ? ' s="1"' : ""}`;
+            const at = `r="${column(x)}${y + 1}"${bold.includes(y) ? ' s="1"' : ""}`;
+            if (typeof v === "object") return `<c ${at} t="str"><f>HYPERLINK(${quoted(v.href)},${quoted(v.text)})</f><v>${esc(v.text)}</v></c>`;
             return typeof v === "number" ? `<c ${at}><v>${v}</v></c>` : `<c ${at} t="inlineStr"><is><t xml:space="preserve">${esc(v)}</t></is></c>`;
           })
           .join("")}</row>`,

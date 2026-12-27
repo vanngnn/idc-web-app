@@ -1,3 +1,4 @@
+import { jobPath } from "@/lib/jobPath";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUser, canByCode } from "@/lib/auth";
@@ -42,7 +43,7 @@ export async function JobIndex({ sp }: { sp: Filters }) {
       loadVisibleTasks(u),
     ]);
   const ref = all.find((j) => j.code === sp.ref);
-  if (ref) redirect("/jobs/" + ref.id);
+  if (ref) redirect(jobPath(ref, all));
   const q = sp.q?.trim().toLowerCase() || "";
   const listed = all
     // All Jobs lists master AGY records; the service filter keeps masters that include that service
@@ -196,7 +197,7 @@ export async function JobIndex({ sp }: { sp: Filters }) {
                   <td>
                     <Link
                       className="link whitespace-nowrap font-semibold"
-                      href={"/jobs/" + j.id}
+                      href={jobPath(j, all)}
                     >
                       {j.code}
                     </Link>
@@ -213,7 +214,7 @@ export async function JobIndex({ sp }: { sp: Filters }) {
                     {parent ? (
                       <Link
                         className="link whitespace-nowrap"
-                        href={"/jobs/" + parent.id}
+                        href={jobPath(parent, all)}
                       >
                         {parent.code}
                       </Link>
@@ -224,7 +225,7 @@ export async function JobIndex({ sp }: { sp: Filters }) {
                         <Link
                           className="pill mr-1 bg-sky-100 text-sky-900"
                           key={c.id}
-                          href={"/jobs/" + c.id}
+                          href={jobPath(c, all, true)}
                           title={c.code}
                         >
                           {c.service || "—"}

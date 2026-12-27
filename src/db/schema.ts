@@ -392,6 +392,21 @@ export const jobFiles = pgTable(
   (t) => [index("job_file_job_idx").on(t.jobId)],
 );
 
+// ───────────────────────── Trip Account ─────────────────────────
+
+/** One per AGY job. Its uploaded documents and final PDFs are job_files in the "trip-docs" and "trip-account" folders. */
+export const tripAccounts = pgTable("trip_accounts", {
+  jobId: text("job_id").primaryKey().references(() => jobs.id, { onDelete: "cascade" }),
+  status: text("status").$type<"DRAFT" | "SUBMITTED" | "APPROVED">().notNull().default("DRAFT"),
+  /** goes up with every save, so two people can't overwrite each other */
+  rev: integer("rev").notNull().default(1),
+  /** JSON, see TripData in lib/trip */
+  data: text("data").notNull(),
+  preparedById: text("prepared_by_id").references(() => users.id),
+  createdAt: createdAt(),
+  updatedAt: ts("updated_at"),
+});
+
 // ───────────────────────── Stock (Kho & Vật tư) ─────────────────────────
 
 /** KHO = warehouse, DO = supply boat (đò). */

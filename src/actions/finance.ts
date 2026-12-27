@@ -11,6 +11,7 @@ import { str, todayIso } from "@/lib/format";
 import { getT } from "@/lib/i18n-server";
 import { CATEGORY_GROUPS, equalSplit, vnd } from "@/lib/finance";
 import { foldersFor } from "@/lib/docFolders";
+import { INVOICE_FOLDER, PRIVATE_FOLDERS } from "@/lib/crew";
 import { portfolio } from "@/lib/portfolio";
 import { inTeam, teamOf } from "@/lib/peopleServer";
 import { canEditJobDept } from "@/lib/auth";
@@ -362,6 +363,7 @@ export async function uploadJobFiles(_p: { ok?: boolean; error?: string } | unde
   const job = (await portfolio(u)).find((j) => j.id === jobId);
   if (!job) return { error: "Not found" };
   if (!foldersFor(job.service).some((x) => x[0] === folder)) return { error: "Folder" };
+  if (job.service === "CC" && PRIVATE_FOLDERS.includes(folder) && !canEditJobDept(u, job.departmentId)) return { error: "Permission denied" };
   const files = fd.getAll("files").filter((x): x is File => x instanceof File && x.size > 0);
   if (!files.length) return { error: "No files" };
   for (const file of files) {
@@ -380,7 +382,8 @@ export async function uploadJobFiles(_p: { ok?: boolean; error?: string } | unde
 export async function deleteJobFile(id: string) {
   const u = await requireUser();
   const f = (await first(db.select().from(t.jobFiles).where(eq(t.jobFiles.id, id))));
-  if (!f || f.deletedAt) return { error: "Not found" };
+  // Trip Account files and crew change invoices are managed on their own tabs
+  if (!f || f.deletedAt || f.folder.startsWith("trip-") || f.folder === INVOICE_FOLDER) return { error: "Not found" };
   const job = (await portfolio(u)).find((j) => j.id === f.jobId);
   if (!job || (f.uploadedById !== u.id && !canEditJobDept(u, job.departmentId))) return { error: "Permission denied" };
   await db.update(t.jobFiles).set({ deletedAt: new Date(), deletedById: u.id }).where(eq(t.jobFiles.id, id));

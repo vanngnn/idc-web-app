@@ -15,6 +15,7 @@
     "supabase:copy": "tsx --env-file=.env scripts/copy-to-supabase.ts"
   },
   "dependencies": {
+    "@pdf-lib/fontkit": "^1.1.1",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.121.0",
     "bcryptjs": "^2.4.3",
@@ -23,10 +24,12 @@
     "jose": "^5.10.0",
     "lucide-react": "^1.94.0",
     "next": "^15.5.31",
+    "pdf-lib": "^1.17.1",
     "postgres": "^4.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "server-only": "^0.0.1",
+    "tesseract.js": "^7.0.0",
     "unpdf": "^3.1.0"
   },
   "devDependencies": {

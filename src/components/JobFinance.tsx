@@ -12,14 +12,14 @@ import { listExpenses } from "@/lib/expenseQueries";
 import { expenseFormData } from "@/lib/expenseOptions";
 import { ADVANCE_STATUS, vnd } from "@/lib/finance";
 import { fmtDate } from "@/lib/format";
-import { serviceName } from "@/lib/workspace";
+import { hasAgency, serviceName } from "@/lib/workspace";
 import { ExpenseTable } from "./ExpenseTable";
 import { ExpenseButton } from "./ExpenseForm";
 import { Ledger } from "./Ledger";
 
 /**
- * Tài chính tab of an AGY job or one of its services. The master shows every linked service
- * (or one, via the selector); a CC / DN / SPP page shows its own share only.
+ * Tài chính tab of an AGY job or one of its services. Each service page shows its own share only;
+ * the AGY page opens on the agency's share and can switch to the voyage's general costs or its total.
  */
 export async function JobFinance({
   j,
@@ -43,7 +43,7 @@ export async function JobFinance({
   const finance = seesAllFinance(u);
 
   // which part we are looking at
-  const scope = j.masterId ? j.id : sp.svc && sp.svc !== "all" ? sp.svc : "all";
+  const scope = j.masterId ? j.id : sp.svc || (hasAgency(master) ? master.id : "general");
   const lines = scope === "all" ? fin.lines : fin.lines.filter((x) => x.key === scope);
   const totals =
     scope === "all"
@@ -121,8 +121,8 @@ export async function JobFinance({
       <div className="flex flex-wrap items-center justify-between gap-3">
         {!j.masterId && finance ? (
           <div className="flex flex-wrap gap-1">
-            {[["all", l("Tất cả dịch vụ", "All linked services")] as const, ...fin.lines.map((x) => [x.key, x.service ? `${serviceName(x.service, lang)} · ${x.code}` : l("Chi phí chung", "General AGY cost")] as const)].map(([k, name]) => (
-              <Link key={k} href={href({ svc: k })} className={scope === k ? "chip-active" : "chip"}>{name}</Link>
+            {[...(hasAgency(master) ? [[master.id, serviceName("AGY", lang)] as const] : []), ["general", l("Chi phí chung", "General AGY cost")] as const, ["all", l("Toàn bộ chuyến tàu", "Whole voyage")] as const].map(([k, name]) => (
+              <Link key={k} href={href({ svc: k })} scroll={false} className={scope === k ? "chip-active" : "chip"}>{name}</Link>
             ))}
           </div>
         ) : (
@@ -140,7 +140,7 @@ export async function JobFinance({
       )}
       {!menu && <nav className="flex flex-wrap gap-1 border-b border-slate-200 dark:border-slate-700">
         {tabs.map(([k, name]) => (
-          <Link key={k} href={href({ ft: k })} className={`border-b-2 px-3 py-2 text-sm ${ft === k ? "border-sky-500 font-semibold text-sky-600" : "border-transparent text-slate-600 dark:text-slate-300"}`}>
+          <Link key={k} href={href({ ft: k })} scroll={false} className={`border-b-2 px-3 py-2 text-sm ${ft === k ? "border-sky-500 font-semibold text-sky-600" : "border-transparent text-slate-600 dark:text-slate-300"}`}>
             {name}
           </Link>
         ))}
@@ -242,7 +242,7 @@ export async function JobFinance({
                   {fin.lines.map((x) => (
                     <tr key={x.key}>
                       <td>
-                        <Link className="link" href={href({ svc: x.key, ft: "expenses" })}>
+                        <Link className="link" href={x.service && x.key !== master.id ? `/jobs/${x.key}?tab=finance` : href({ svc: x.key, ft: "expenses" })}>
                           {x.service ? serviceName(x.service, lang) : l("Chi phí chung của AGY", "General AGY cost")}
                         </Link>
                         <div className="text-xs text-slate-500">{x.code}</div>

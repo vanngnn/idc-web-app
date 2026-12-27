@@ -19,6 +19,7 @@ import {
 } from "@/lib/workspace";
 import { loadVisibleTasks, byDue } from "@/lib/taskQueries";
 import { formOptions } from "@/lib/options";
+import { runs } from "@/lib/today";
 import { todayIso, addDaysIso, fmtDate } from "@/lib/format";
 import { TaskFormButton } from "@/components/TaskForm";
 import { JobFormButton } from "@/components/JobForm";
@@ -99,6 +100,7 @@ export default async function Page({
           x.status !== "DONE" &&
           x.dueDate &&
           x.dueDate < today) ||
+        (sp.state === "today" && x.status !== "DONE" && x.dueDate === today) ||
         (sp.state === "free" && !x.assigneeId && x.status !== "DONE")) &&
       (k !== "notifications" ||
         (x.assigneeId === u.id &&
@@ -134,6 +136,7 @@ export default async function Page({
               >
                 <option value="">{tr("job.status")}</option>
                 <option value="open">{vi ? "Chưa xong" : "Pending"}</option>
+                <option value="today">{vi ? "Hạn hôm nay" : "Due today"}</option>
                 <option value="late">{tr("task.overdue")}</option>
                 <option value="free">{tr("c.unassigned")}</option>
                 {(["TODO", "IN_PROGRESS", "REVIEW", "DONE"] as const).map(
@@ -192,7 +195,7 @@ export default async function Page({
                   {serviceName(c, lang)} · {c}
                 </span>
                 <b>
-                  {jobs.filter((j) => j.service === c && active(j)).length} ↗
+                  {jobs.filter((j) => runs(j, c) && active(j)).length} ↗
                 </b>
               </Link>
             ))}

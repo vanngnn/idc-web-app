@@ -13,6 +13,8 @@ export const BUCKETS = { receipts: "receipts", jobFiles: "job-files" } as const;
 
 /** Folder (inside the voyage's ref) that holds Trip Account PDFs in the job-files bucket. */
 export const TRIP_ACCOUNT_FOLDER = "trip-account";
+/** Folder with the invoices and receipts a Trip Account is made from. */
+export const TRIP_DOCS_FOLDER = "trip-docs";
 
 export const safeExt = (name: string) => {
   const ext = path.extname(name).toLowerCase();

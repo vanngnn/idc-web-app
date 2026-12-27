@@ -199,6 +199,12 @@ export function JobForm({
         </Field>
         {(details[category] || []).map(([key, vn, en, type]) => (
           <Field key={key} label={vi ? vn : en}>
+            {type === "done" ? (
+              <select className="input" name={key} defaultValue={values[key] || ""}>
+                <option value="">{vi ? "Chưa hoàn thành" : "Not done"}</option>
+                <option value="done">{vi ? "Đã hoàn thành" : "Done"}</option>
+              </select>
+            ) : (
             <input
               type={type || "text"}
               min={type === "number" ? 0 : undefined}
@@ -206,6 +212,7 @@ export function JobForm({
               name={key}
               defaultValue={values[key] || ""}
             />
+            )}
           </Field>
         ))}
         <Field label={vi ? "Hướng dẫn" : "Instructions"}>

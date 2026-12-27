@@ -283,9 +283,12 @@ export function TaskFormButton(props: {
 export function TaskStatusControl({
   task,
   lang,
+  tone,
 }: {
   task: TaskLite;
   lang: Lang;
+  /** colours of a status pill, to look like one */
+  tone?: string;
 }) {
   const t = translator(lang);
   const [pending, start] = useTransition();
@@ -294,7 +297,7 @@ export function TaskStatusControl({
   return (
     <div onClick={(e) => e.stopPropagation()}>
       <select
-        className="input min-w-32 py-1 text-xs"
+        className={tone ? `cursor-pointer rounded-full border-0 px-2 max-sm:w-24 py-1 text-xs font-medium [&>option]:bg-white [&>option]:text-slate-900 dark:[&>option]:bg-slate-900 dark:[&>option]:text-white ${tone}` : "input min-w-32 py-1 text-xs"}
         disabled={pending}
         aria-label={`${t("job.status")} · ${task.title}`}
         value={task.status}

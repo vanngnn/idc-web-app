@@ -1,8 +1,10 @@
+import { jobPath } from "@/lib/jobPath";
 import Link from "next/link";
 import { LayoutGrid, Rows3 } from "lucide-react";
 import { requireUser, canByCode } from "@/lib/auth";
 import { getT } from "@/lib/i18n-server";
-import { fmtDate } from "@/lib/format";
+import { fmtDate, todayIso } from "@/lib/format";
+import { tripTodo } from "@/lib/tripTodo";
 import { formOptions } from "@/lib/options";
 import { portfolio, type Job } from "@/lib/portfolio";
 import { loadVisibleTasks } from "@/lib/taskQueries";
@@ -56,8 +58,8 @@ type Config = {
 
 const ref: Column = {
   head: ["REF", "REF"],
-  cell: (j) => (
-    <Link className="link whitespace-nowrap font-semibold" href={"/jobs/" + j.id}>
+  cell: (j, _v, c) => (
+    <Link className="link whitespace-nowrap font-semibold" href={jobPath(j, c.all, true)}>
       {j.code}
     </Link>
   ),
@@ -67,7 +69,7 @@ const masterCol: Column = {
   cell: (j, _v, c) => {
     const m = c.all.find((x) => x.id === j.masterId);
     return m ? (
-      <Link className="link whitespace-nowrap" href={"/jobs/" + m.id}>
+      <Link className="link whitespace-nowrap" href={jobPath(m, c.all)}>
         {m.code}
       </Link>
     ) : (
@@ -149,7 +151,7 @@ const CONFIG: Record<Service, Config> = {
           return kids.length ? (
             <div className="flex flex-wrap gap-1">
               {kids.map((k) => (
-                <Link key={k.id} href={"/jobs/" + k.id} title={k.code} className="pill bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200">
+                <Link key={k.id} href={jobPath(k, c.all)} title={k.code} className="pill bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200">
                   {k.service}
                 </Link>
               ))}
@@ -274,7 +276,7 @@ export async function ServicePage({ service, sp }: { service: Service; sp: Servi
   const { lang, t } = await getT();
   const vi = lang === "vi";
   const l = (pair: [string, string]) => (vi ? pair[0] : pair[1]);
-  const cfg = CONFIG[service];
+  let cfg = CONFIG[service];
 
   if (!canByCode(u, services[service], "VIEW")) return <p className="error">{t("c.noPermission")}</p>;
 
@@ -303,7 +305,27 @@ export async function ServicePage({ service, sp }: { service: Service; sp: Servi
 
   // each record's own creation time (the Agency service's, if it was added after the master)
   const createdOf = (j: Job) => (service === "AGY" ? agencyCreatedAt(j) : j.createdAt);
+  // reached from "Cần xử lý" on the overview: only the jobs whose Trip Account needs work
+  const todo = service === "AGY" && (sp.todo === "trip" || sp.todo === "invoices") ? sp.todo : "";
+  const work = todo ? await tripTodo(u, all, todayIso()) : null;
+  if (work)
+    cfg = {
+      ...cfg,
+      columns: [
+        cfg.columns[0],
+        {
+          head: ["Cần xử lý", "To do"],
+          cell: (j) => (
+            <Link className="link whitespace-nowrap" href={jobPath(j, all, true) + "?tab=invoices"}>
+              {todo === "trip" ? (vi ? "Lập Trip Account" : "Prepare Trip Account") : vi ? `${work.check.get(j.id)} hóa đơn` : `${work.check.get(j.id)} to check`}
+            </Link>
+          ),
+        },
+        ...cfg.columns.slice(1),
+      ],
+    };
   const matched = mine.filter((j) => {
+    if (work && !(todo === "trip" ? work.none.has(j.id) : work.check.has(j.id))) return false;
     const v = detailValues(j.instructions);
     if (q) {
       const master = all.find((m) => m.id === j.masterId)?.code;
@@ -394,6 +416,17 @@ export async function ServicePage({ service, sp }: { service: Service; sp: Servi
 
       <form method="get" className="card space-y-3">
         {cards && <input type="hidden" name="view" value="cards" />}
+        {todo && (
+          <>
+            <input type="hidden" name="todo" value={todo} />
+            <p className="notice">
+              {todo === "trip"
+                ? vi ? "Đang xem: tàu đã rời hoặc hồ sơ đã xong nhưng chưa lập Trip Account." : "Showing: vessel sailed or job done, but no Trip Account yet."
+                : vi ? "Đang xem: hồ sơ có hóa đơn cần kiểm tra." : "Showing: jobs with invoices to check."}{" "}
+              <Link className="link" href={base}>{vi ? "Xem tất cả" : "Show all"}</Link>
+            </p>
+          </>
+        )}
         <input
           name="q"
           defaultValue={sp.q}
@@ -549,7 +582,7 @@ function AgyCard({
     <article className="card flex flex-col gap-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <Link href={"/jobs/" + j.id} className="link text-sm font-semibold">{j.code}</Link>
+          <Link href={jobPath(j, ctx.all, true)} className="link text-sm font-semibold">{j.code}</Link>
           <h3 className="mt-0.5 truncate text-lg font-bold">{j.vesselName || j.title}</h3>
           <p className={`text-sm ${noClient ? "font-medium text-amber-600" : "text-slate-500"}`}>
             {[ctx.customer(j.customerId), j.port].filter((x) => x && x !== "—").join(" · ")}
@@ -572,7 +605,7 @@ function AgyCard({
         <div className="flex flex-wrap gap-1">
           {kids.length
             ? kids.map((k) => (
-                <Link key={k.id} href={"/jobs/" + k.id} className={`pill ${PILL[k.service || ""] ?? "bg-slate-100"}`}>
+                <Link key={k.id} href={jobPath(k, ctx.all)} className={`pill ${PILL[k.service || ""] ?? "bg-slate-100"}`}>
                   {k.code}
                 </Link>
               ))

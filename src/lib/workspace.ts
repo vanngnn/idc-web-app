@@ -89,6 +89,11 @@ export const active = (j: { status: string }) =>
   j.status === "OPEN" || j.status === "IN_PROGRESS";
 export const details: Record<string, [string, string, string, string?][]> = {
   AGY: [
+    ["voyage", "Số chuyến", "Voyage no."],
+    ["flag", "Cờ tàu", "Flag"],
+    ["inward", "Thủ tục nhập cảnh", "Inward formalities", "done"],
+    ["outward", "Thủ tục xuất cảnh", "Outward formalities", "done"],
+    ["letter", "Công văn", "Official letter"],
     ["clearance", "Thủ tục cảng", "Port clearance"],
     ["coord", "Điều phối", "Coordination"],
   ],

@@ -10,6 +10,7 @@ export function Modal({
   onClose,
   children,
   wide,
+  full,
 }: {
   title: string;
   subtitle?: string;
@@ -19,6 +20,8 @@ export function Modal({
   onClose: () => void;
   children: React.ReactNode;
   wide?: boolean;
+  /** room for a document beside the form */
+  full?: boolean;
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -35,7 +38,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`card my-8 w-full ${wide ? "max-w-3xl" : "max-w-lg"}`}
+        className={`card my-8 w-full ${full ? "max-w-7xl" : wide ? "max-w-3xl" : "max-w-lg"}`}
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between">

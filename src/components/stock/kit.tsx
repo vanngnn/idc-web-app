@@ -11,6 +11,8 @@ export const GREEN = "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:t
 export const ORANGE = "bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-300";
 export const BLUE = "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300";
 export const GREY = "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300";
+export const GREEN_TEXT = "text-emerald-700 dark:text-emerald-400";
+export const ORANGE_TEXT = "text-orange-700 dark:text-orange-400";
 export const RED_TEXT = "text-red-600 dark:text-red-400";
 export const num = "text-right tabular-nums";
 export const digits = (v: string) => v.replace(/[^\d.,]/g, "").slice(0, 14);
