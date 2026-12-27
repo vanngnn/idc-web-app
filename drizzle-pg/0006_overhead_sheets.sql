@@ -1,0 +1,1 @@
+ALTER TABLE "expense_sheets" ALTER COLUMN "job_id" DROP NOT NULL;

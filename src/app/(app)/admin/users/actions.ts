@@ -10,6 +10,8 @@ import { str } from "@/lib/format";
 import { getT } from "@/lib/i18n-server";
 import { validPassword } from "@/lib/password";
 import { getDepartments } from "@/lib/data";
+import { defaultAccess, POSITIONS, type Position } from "@/lib/people";
+import { loadPosts } from "@/lib/peopleServer";
 import { createAuthUser, renameAuthUser, setAuthActive, setAuthPassword, signInClash } from "@/lib/authUsers";
 
 export type Result = { ok?: boolean; error?: string };
@@ -20,7 +22,7 @@ export async function saveUser(
   fd: FormData,
 ): Promise<Result> {
   const admin = await requireAdmin();
-  const { t: tr } = await getT();
+  const { t: tr, lang } = await getT();
   const id = str(fd.get("id"));
   const username = str(fd.get("username"));
   const fullName = str(fd.get("fullName"));
@@ -48,68 +50,57 @@ export async function saveUser(
     };
 
   const depts = (await getDepartments());
+  // checked before the transaction: a missing table would abort it
+  const ready = !!(await loadPosts());
+  const deptId = ready ? (str(fd.get("deptId")) ?? "") : "";
+  const dept = depts.find((d) => d.id === deptId);
+  if (deptId && !dept) return { error: "Department not found" };
+  if (ready && !id && !dept) return { error: lang === "vi" ? "Chọn phòng ban chính" : "Choose a main department" };
+  const position: Position = dept && POSITIONS.includes(fd.get("position") as Position) ? (fd.get("position") as Position) : "STAFF";
+  const usual = defaultAccess(role, deptId, depts);
+  const custom = fd.get("custom") === "on";
   const access = depts.map((d) => {
-    const v = fd.get(`access_${d.id}`) as AccessLevel;
+    const v = custom ? (fd.get(`access_${d.id}`) as AccessLevel) : usual[d.id];
     return {
       departmentId: d.id,
       code: d.code,
-      level: LEVELS.includes(v) ? v : "NONE",
+      // administrators open everything without stored levels
+      level: role !== "ADMIN" && LEVELS.includes(v) ? v : ("NONE" as const),
     };
   });
   const accessText = access
     .filter((a) => a.level !== "NONE")
     .map((a) => `${a.code}=${a.level}`)
     .join(", ");
+  const detail = `${username} (${role})${dept ? ` ${dept.code} ${position}` : ""}${accessText ? ` access: ${accessText}` : ""}`;
 
-  let userId = id;
+  // the sign-in account lives outside this database, so it is dealt with first
+  let authId: string | null = null;
   if (id) {
     const before = await first(db.select().from(t.users).where(eq(t.users.id, id)));
-    if (before?.authId && before.username !== username) await renameAuthUser(before.authId, username);
-    await db.update(t.users)
-            .set({ username, fullName, email: str(fd.get("email")), role })
-            .where(eq(t.users.id, id));
-    (await audit(
-            admin.id,
-            "user.update",
-            "User",
-            `${username} (${role})${accessText ? ` access: ${accessText}` : ""}`,
-            id,
-          ));
+    if (!before) return { error: "Not found" };
+    if (before.authId && before.username !== username) await renameAuthUser(before.authId, username);
   } else {
     const password = String(fd.get("password") ?? "");
     if (!validPassword(password)) return { error: tr("err.pwRule") };
-    const authId = await createAuthUser(username, password);
-    userId = (await one(db
-          .insert(t.users)
-          .values({
-            username,
-            fullName,
-            email: str(fd.get("email")),
-            role,
-            authId,
-            mustChangePassword: fd.get("mustChange") === "on",
-          })
-          .returning({ id: t.users.id }))).id;
-    (await audit(
-            admin.id,
-            "user.create",
-            "User",
-            `${username} (${role})${accessText ? ` access: ${accessText}` : ""}`,
-            userId,
-          ));
+    authId = await createAuthUser(username, password);
   }
 
-  await db.delete(t.departmentAccess)
-        .where(eq(t.departmentAccess.userId, userId!));
-  for (const a of access) {
-    if (a.level !== "NONE")
-      await db.insert(t.departmentAccess)
-                .values({
-                  userId: userId!,
-                  departmentId: a.departmentId,
-                  level: a.level,
-                });
-  }
+  await db.transaction(async () => {
+    const values = { username, fullName, email: str(fd.get("email")), role };
+    let userId = id;
+    if (userId) await db.update(t.users).set(values).where(eq(t.users.id, userId));
+    else userId = (await one(db.insert(t.users).values({ ...values, authId, mustChangePassword: fd.get("mustChange") === "on" }).returning({ id: t.users.id }))).id;
+
+    await db.delete(t.departmentAccess).where(eq(t.departmentAccess.userId, userId));
+    const rows = access.filter((a) => a.level !== "NONE").map((a) => ({ userId, departmentId: a.departmentId, level: a.level }));
+    if (rows.length) await db.insert(t.departmentAccess).values(rows);
+    if (ready) {
+      await db.delete(t.userDepartments).where(eq(t.userDepartments.userId, userId));
+      if (dept) await db.insert(t.userDepartments).values({ userId, departmentId: dept.id, position });
+    }
+    await audit(admin.id, id ? "user.update" : "user.create", "User", detail, userId);
+  });
   revalidatePath("/admin/users");
   return { ok: true };
 }
@@ -138,19 +129,16 @@ export async function resetPassword(
   return { ok: true };
 }
 
-export async function toggleActive(id: string) {
+export async function setActive(id: string, active: boolean): Promise<Result> {
   const admin = await requireAdmin();
-  if (id === admin.id) return;
-  const u = (await first(db.select().from(t.users).where(eq(t.users.id, id))));
-  if (!u) return;
-  if (u.authId) await setAuthActive(u.authId, !u.active);
-  await db.update(t.users).set({ active: !u.active }).where(eq(t.users.id, id));
-  (await audit(
-        admin.id,
-        u.active ? "user.deactivate" : "user.activate",
-        "User",
-        u.username,
-        id,
-      ));
+  const { lang } = await getT();
+  if (id === admin.id) return { error: lang === "vi" ? "Không thể tự khóa tài khoản của mình" : "You can't lock your own account" };
+  const u = await first(db.select().from(t.users).where(eq(t.users.id, id)));
+  if (!u) return { error: "Not found" };
+  if (u.active === active) return { ok: true };
+  if (u.authId) await setAuthActive(u.authId, active);
+  await db.update(t.users).set({ active }).where(eq(t.users.id, id));
+  await audit(admin.id, active ? "user.activate" : "user.deactivate", "User", u.username, id);
   revalidatePath("/admin/users");
+  return { ok: true };
 }

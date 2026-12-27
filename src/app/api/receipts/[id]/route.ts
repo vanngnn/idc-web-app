@@ -4,6 +4,7 @@ import { db, t, first } from "@/db";
 import { getCurrentUser } from "@/lib/auth";
 import { portfolio } from "@/lib/portfolio";
 import { seesAllFinance } from "@/lib/financeServer";
+import { inTeam, teamOf } from "@/lib/peopleServer";
 import { BUCKETS, receiptKey } from "@/lib/storage";
 import { serveFile } from "@/lib/serveFile";
 
@@ -19,6 +20,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     seesAllFinance(u) ||
     e?.createdById === u.id ||
     e?.employeeId === u.id ||
+    (!!e && inTeam(await teamOf(u), u, e)) ||
     (await db.select().from(t.expenseAllocations).where(eq(t.expenseAllocations.expenseId, f.expenseId))).some((a) => jobs.has(a.masterId));
   if (!allowed) return new NextResponse("Forbidden", { status: 403 });
   return serveFile(BUCKETS.receipts, receiptKey(f.sha256, f.fileName), f.fileName, f.mime, req.nextUrl.searchParams.get("download") === "1");

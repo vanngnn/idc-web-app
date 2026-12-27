@@ -12,7 +12,6 @@ import { portfolio, financeAccess, approver } from "@/lib/portfolio";
 import {
   active,
   label,
-  financePages,
   codes,
   serviceName,
   services,
@@ -41,11 +40,9 @@ export default async function Page({
     { lang, t: tr } = await getT(),
     vi = lang === "vi",
     name = (key: string) => label(lang, key);
-  const finance = financePages.includes(k),
-    clients = canViewOtherServices(u);
+  const clients = canViewOtherServices(u);
   if (
-    (finance && !financeAccess(u)) ||
-    (![
+    ![
       "services",
       "notifications",
       "tasks",
@@ -56,8 +53,7 @@ export default async function Page({
       "calendar",
       "schedule",
       "documents",
-    ].includes(k) &&
-      !finance)
+    ].includes(k)
   )
     notFound();
   const q = sp.q?.trim().toLowerCase() || "",
@@ -165,19 +161,17 @@ export default async function Page({
           <button className="btn">{tr("c.filter")}</button>
         </form>
       )}
-      {(finance || k === "documents") && (
+      {k === "documents" && (
         <Ledger
           jobs={jobs}
           rows={
-            finance
-              ? rows
-              : rows.filter((r) =>
-                  match(
-                    r.title,
-                    r.note,
-                    jobs.find((j) => j.id === r.jobId)?.code,
-                  ),
-                )
+            rows.filter((r) =>
+              match(
+                r.title,
+                r.note,
+                jobs.find((j) => j.id === r.jobId)?.code,
+              ),
+            )
           }
           lang={lang}
           u={u}
@@ -283,18 +277,16 @@ export default async function Page({
               (r) =>
                 match(r.title, r.note) &&
                 !["quote", "inquiry"].includes(r.kind) &&
-                (r.kind === "document" || financeAccess(u)),
+                (r.kind === "document" || (r.jobId && financeAccess(u))),
             )
             .map((r) => (
               <Link
                 className="link block"
                 key={r.id}
                 href={
-                  (
-                    {
-                      document: "/documents",
-                    } as Record<string, string>
-                  )[r.kind] || "/finance"
+                  r.kind === "document"
+                    ? "/documents"
+                    : `/jobs/${r.jobId}?tab=finance`
                 }
               >
                 {r.title}

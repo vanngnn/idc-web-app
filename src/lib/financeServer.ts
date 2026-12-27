@@ -73,7 +73,6 @@ export async function findDuplicates(e: {
 }): Promise<DupFlag[]> {
   const flags = new Map<string, DupFlag>();
   const sheetJob = await sheetJobs();
-  const myJob = e.id ? sheetJob.get(e.id) : undefined;
   const others = (await db
       .select()
       .from(t.expenses)
@@ -92,7 +91,7 @@ export async function findDuplicates(e: {
       flags.set(o.id, { id: o.id, ref: o.ref, reason: "invoice" });
     else if (
       // equal amounts on one day are normal when they are for different Refs
-      !(myJob && sheetJob.has(o.id) && sheetJob.get(o.id) !== myJob) &&
+      !(e.id && sheetJob.has(e.id) && sheetJob.has(o.id) && sheetJob.get(o.id) !== sheetJob.get(e.id)) &&
       o.amountVnd === e.amountVnd &&
       o.expenseDate === e.expenseDate &&
       ((norm(e.merchant) && norm(o.merchant) === norm(e.merchant)) || (e.employeeId && o.employeeId === e.employeeId))

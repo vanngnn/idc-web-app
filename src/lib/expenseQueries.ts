@@ -4,6 +4,7 @@ import { db, t } from "@/db";
 import type { CurrentUser } from "./auth";
 import { portfolio } from "./portfolio";
 import { seesAllFinance } from "./financeServer";
+import { inTeam } from "./peopleServer";
 
 export type ExpenseRow = typeof t.expenses.$inferSelect & {
   employee: string | null;
@@ -16,7 +17,7 @@ export type ExpenseRow = typeof t.expenses.$inferSelect & {
  * Expenses this user may see: accounting sees all; others see the ones they
  * created or claim, plus — for job pages — those charged to jobs they can see.
  */
-export async function listExpenses(u: CurrentUser, opts: { mineOnly?: boolean; jobIds?: string[] } = {}): Promise<ExpenseRow[]> {
+export async function listExpenses(u: CurrentUser, opts: { mineOnly?: boolean; jobIds?: string[]; /** people this user leads: their sent expenses count too */ team?: Set<string> } = {}): Promise<ExpenseRow[]> {
   const [jobRows, userRows, allocs, files] = await Promise.all([
     portfolio(u),
     db.select({ id: t.users.id, n: t.users.fullName }).from(t.users),
@@ -53,6 +54,6 @@ export async function listExpenses(u: CurrentUser, opts: { mineOnly?: boolean; j
         // drafts stay private to their author
         return touches && (e.status !== "DRAFT" || mine) && (all || mine || e.status !== "DRAFT");
       }
-      return all || mine;
+      return all || mine || (!!opts.team && inTeam(opts.team, u, e));
     });
 }

@@ -12,6 +12,7 @@ import { getT } from "@/lib/i18n-server";
 import { CATEGORY_GROUPS, equalSplit, vnd } from "@/lib/finance";
 import { foldersFor } from "@/lib/docFolders";
 import { portfolio } from "@/lib/portfolio";
+import { inTeam, teamOf } from "@/lib/peopleServer";
 import { canEditJobDept } from "@/lib/auth";
 import {
   advanceBalance,
@@ -175,20 +176,23 @@ export async function saveExpense(_p: SaveResult | undefined, fd: FormData): Pro
   return { ok: true, id: result.expenseId, ref: result.ref, duplicates };
 }
 
-/** Accounting decision on a submitted expense. */
+/** Decision on a submitted expense, by accounting or by the lead / deputy of the person's department. */
 export async function decideExpense(id: string, decision: "approve" | "reject" | "return", note?: string) {
   const u = await requireUser();
-  if (!canApproveFinance(u)) return { error: "Permission denied" };
   const e = (await first(db.select().from(t.expenses).where(eq(t.expenses.id, id))));
+  if (!canApproveFinance(u) && !(e && inTeam(await teamOf(u), u, e))) return { error: "Permission denied" };
   if (!e || e.status !== "SUBMITTED") return { error: "Not pending" };
   if (decision !== "approve" && !note?.trim()) return { error: "Reason required" };
-  await db.update(t.expenses)
+  // several people can approve, so only the first decision counts
+  const done = await db.update(t.expenses)
         .set(
           decision === "approve"
             ? { status: "APPROVED", approvedById: u.id, approvedAt: new Date(), statusNote: null }
             : { status: decision === "reject" ? "REJECTED" : "RETURNED", statusNote: note!.trim() },
         )
-        .where(eq(t.expenses.id, id));
+        .where(and(eq(t.expenses.id, id), eq(t.expenses.status, "SUBMITTED")))
+        .returning({ id: t.expenses.id });
+  if (!done.length) return { error: "Not pending" };
   (await audit(u.id, "expense." + decision, "Expense", [e.ref, note].filter(Boolean).join("; "), id));
   refresh();
   return { ok: true };

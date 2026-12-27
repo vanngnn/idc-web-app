@@ -6,7 +6,7 @@ import { CheckCircle2, ChevronDown, Paperclip, Pencil, Trash2, X } from "lucide-
 import type { Lang } from "@/lib/i18n";
 import { vnd } from "@/lib/finance";
 import { fmtDate, todayIso } from "@/lib/format";
-import { computeAmounts, fieldsOf, rateFor, serviceOf, sheetTotal, TEMPLATE, TEMPLATES, type Rates, type SheetData, type Template } from "@/lib/expenseTemplates";
+import { computeAmounts, fieldsOf, needsRef, rateFor, sheetTotal, TEMPLATE, TEMPLATES, type Rates, type SheetData, type Template } from "@/lib/expenseTemplates";
 import type { RefOption, SheetEdit, SheetFormData } from "@/lib/sheetServer";
 import { saveSheets, type SheetInput } from "@/actions/sheets";
 import { deleteDraftExpense } from "@/actions/finance";
@@ -15,7 +15,6 @@ import { DatePick, caption, focus } from "../ServiceFormParts";
 import { Pick, field, type L } from "../stock/kit";
 
 type Item = Omit<SheetInput, "template"> & {
-  /** the template picked; crew change can switch between NN and VN */
   template: Template;
   status?: string;
   statusNote?: string | null;
@@ -29,6 +28,8 @@ let counter = 0;
 const newKey = () => "k" + ++counter;
 
 const savedFor = (x: Item) => (x.saved?.template === x.template ? x.saved.data : undefined);
+/** What an item is called: its Ref, or what an other cost was for. */
+const nameOf = (x: Item, refs: RefOption[]) => (needsRef(x.template) ? (refs.find((r) => r.id === x.jobId)?.code ?? "—") : x.info.procedure || TEMPLATE[x.template].title);
 const totalOf = (x: Item, rates: Rates) => sheetTotal(computeAmounts(x.template, x.typed, rates, savedFor(x)));
 const fromEdit = (e: SheetEdit): Item => ({
   key: newKey(),
@@ -52,7 +53,7 @@ export function SheetForm({ lang, data, edit = [] }: { lang: Lang; data: SheetFo
   const l: L = (a, b) => (vi ? a : b);
   const { refs, rates } = data;
   const [date, setDate] = useState(edit[0]?.date ?? todayIso());
-  const [fund, setFund] = useState(edit[0]?.fund ?? "");
+  const [fund, setFund] = useState(edit[0]?.fund ?? "EMPLOYEE");
   const [items, setItems] = useState<Item[]>(() => edit.map(fromEdit));
   const [open, setOpen] = useState<string | null>(() => items[0]?.key ?? null);
   const [dialog, setDialog] = useState<{ item: Item | null } | null>(null);
@@ -80,13 +81,17 @@ export function SheetForm({ lang, data, edit = [] }: { lang: Lang; data: SheetFo
     setDirty(true);
     setItems((all) => all.map((x) => (x.key === key ? { ...x, ...patch } : x)));
   };
-  // Refs still on the old default follow it
-  const setDefault = (what: "date" | "fund", value: string) => {
-    const old = what === "date" ? date : fund;
-    if (what === "date") setDate(value);
-    else setFund(value);
-    if (items.some((x) => x[what] === old)) setDirty(true);
-    setItems((all) => all.map((x) => (x[what] === old ? { ...x, [what]: value } : x)));
+  // Refs still on the old default date follow it
+  const setDefaultDate = (value: string) => {
+    if (items.some((x) => x.date === date)) setDirty(true);
+    setItems((all) => all.map((x) => (x.date === date ? { ...x, date: value } : x)));
+    setDate(value);
+  };
+  // the source of funds is only chosen here, so it applies to every Ref
+  const setFunds = (value: string) => {
+    if (items.length) setDirty(true);
+    setItems((all) => all.map((x) => ({ ...x, fund: value })));
+    setFund(value);
   };
   const total = items.reduce((n, x) => n + totalOf(x, rates), 0);
   const send = (intent: "draft" | "submit") => {
@@ -101,7 +106,7 @@ export function SheetForm({ lang, data, edit = [] }: { lang: Lang; data: SheetFo
     startTransition(() => action(fd));
   };
   const remove = async (x: Item) => {
-    const code = refs.find((r) => r.id === x.jobId)?.code ?? "";
+    const code = nameOf(x, refs);
     if (x.id) {
       if (!confirm(l(`Xóa bản nháp ${code}?`, `Delete the ${code} draft?`))) return;
       const r = await deleteDraftExpense(x.id);
@@ -155,15 +160,13 @@ export function SheetForm({ lang, data, edit = [] }: { lang: Lang; data: SheetFo
         </div>
         <h1 className="h1 mt-1">{l("Khai báo chi phí", "Expense report")}</h1>
       </div>
-      {!single && (
-        <div className="grid gap-3 sm:grid-cols-2">
-          <DatePick name="date" label={l("Ngày chi mặc định", "Default expense date")} placeholder={l("Chọn ngày", "Choose a date")} value={date} onChange={(v) => setDefault("date", v)} />
-          <div>
-            <span className={caption}>{l("Nguồn chi mặc định", "Default source of funds")}</span>
-            <Fund l={l} vi={vi} data={data} value={fund} onChange={(v) => setDefault("fund", v)} />
-          </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {!single && <DatePick name="date" label={l("Ngày chi mặc định", "Default expense date")} placeholder={l("Chọn ngày", "Choose a date")} value={date} onChange={setDefaultDate} />}
+        <div>
+          <span className={caption}>{single ? l("Nguồn chi", "Source of funds") : l("Nguồn chi mặc định", "Default source of funds")}</span>
+          <Fund l={l} vi={vi} data={data} value={fund} onChange={setFunds} />
         </div>
-      )}
+      </div>
       <div className="space-y-3 border-t border-slate-200 pt-5 dark:border-slate-700">
         {items.map((x) => {
           const ref = refs.find((r) => r.id === x.jobId);
@@ -173,7 +176,7 @@ export function SheetForm({ lang, data, edit = [] }: { lang: Lang; data: SheetFo
               <button type="button" aria-expanded={shown} className="flex w-full items-start justify-between gap-3 p-4 text-left" onClick={() => setOpen(shown ? null : x.key)}>
                 <span className="min-w-0">
                   <span className="block break-words font-semibold">
-                    {ref?.code ?? "—"} · {ref?.vessel}
+                    {[nameOf(x, refs), ref?.vessel].filter(Boolean).join(" · ")}
                   </span>
                   <span className="muted block">
                     {[TEMPLATE[x.template].title, x.date && fmtDate(x.date), fundName(x.fund, data, l), x.files.length + (x.saved?.files.length ?? 0) - x.removeFiles.length > 0 && `${x.files.length + (x.saved?.files.length ?? 0) - x.removeFiles.length} ${l("chứng từ", "files")}`].filter(Boolean).join(" · ")}
@@ -188,7 +191,7 @@ export function SheetForm({ lang, data, edit = [] }: { lang: Lang; data: SheetFo
                 <div className="mx-4 space-y-4 border-t border-slate-200 py-4 dark:border-slate-700">
                   {x.statusNote && (
                     <p className="error">
-                      {l("Ghi chú của kế toán: ", "Accounting note: ")}
+                      {l("Ghi chú của người duyệt: ", "Approver's note: ")}
                       {x.statusNote}
                     </p>
                   )}
@@ -203,7 +206,7 @@ export function SheetForm({ lang, data, edit = [] }: { lang: Lang; data: SheetFo
                       <Pencil size={13} /> {l("Sửa thông tin", "Edit details")}
                     </button>
                     {(!x.id || x.status === "DRAFT") && (
-                      <button type="button" className="rounded-md p-2 text-slate-400 hover:text-red-600" aria-label={`${l("Xóa", "Delete")} ${ref?.code ?? ""}`} onClick={() => remove(x)}>
+                      <button type="button" className="rounded-md p-2 text-slate-400 hover:text-red-600" aria-label={`${l("Xóa", "Delete")} ${nameOf(x, refs)}`} onClick={() => remove(x)}>
                         <Trash2 size={16} />
                       </button>
                     )}
@@ -215,7 +218,7 @@ export function SheetForm({ lang, data, edit = [] }: { lang: Lang; data: SheetFo
         })}
         {!single && (
           <button type="button" className="btn w-full !rounded-full" onClick={() => setDialog({ item: null })}>
-            + {l("Thêm Ref / Chi phí", "Add Ref / expense")}
+            + {l("Thêm chi phí", "Add expense")}
           </button>
         )}
       </div>
@@ -227,7 +230,7 @@ export function SheetForm({ lang, data, edit = [] }: { lang: Lang; data: SheetFo
       )}
       <div className="flex flex-wrap items-end justify-between gap-3 border-t border-slate-200 pt-4 dark:border-slate-700">
         <span className="muted">
-          {new Set(items.map((x) => x.jobId)).size} {l("công việc", "jobs")}
+          {items.length} {l("khoản chi", items.length === 1 ? "expense" : "expenses")}
         </span>
         <span className="text-2xl font-semibold tabular-nums">{vnd(total)}</span>
       </div>
@@ -264,8 +267,6 @@ export function SheetForm({ lang, data, edit = [] }: { lang: Lang; data: SheetFo
             setDirty(true);
             if (dialog.item) setItems(items.map((y) => (y.key === x.key ? x : y)));
             else setItems([...items, x]);
-            // the first choice becomes the default for the next Refs
-            if (!fund) setFund(x.fund);
             setOpen(x.key);
             setDialog(null);
           }}
@@ -283,10 +284,9 @@ function fundName(v: string, data: SheetFormData, l: L) {
 }
 
 function Fund({ l, vi, data, value, onChange }: { l: L; vi: boolean; data: SheetFormData; value: string; onChange: (v: string) => void }) {
-  const known = !value || ["EMPLOYEE", "COMPANY"].includes(value) || data.advances.some((a) => value === "ADVANCE:" + a.id);
+  const known = ["EMPLOYEE", "COMPANY"].includes(value) || data.advances.some((a) => value === "ADVANCE:" + a.id);
   return (
     <Pick label={vi ? "Nguồn chi" : "Source of funds"} value={value} onChange={onChange}>
-      <option value="">{l("Chọn nguồn chi", "Choose…")}</option>
       <option value="EMPLOYEE">{l("Nhân viên tự chi (chờ hoàn ứng)", "I paid (to be reimbursed)")}</option>
       {data.advances.map((a) => (
         <option key={a.id} value={"ADVANCE:" + a.id}>
@@ -405,7 +405,7 @@ function RefDialog({ l, vi, data, item, start, onClose, onSave }: { l: L; vi: bo
 
   const switchTo = (template: Template) => {
     if (template === x.template) return;
-    const fits = ref && ref.service === serviceOf(template);
+    const fits = ref && ref.service === template;
     // amounts carry over only to fields the new template has too
     const keys = new Set(fieldsOf(template).filter((a) => !rateFor(template, a.key, rates, savedFor({ ...x, template })) && !rateFor(x.template, a.key, rates, savedFor(x))).map((a) => a.key));
     if (!fits) setTypedRef("");
@@ -417,24 +417,25 @@ function RefDialog({ l, vi, data, item, start, onClose, onSave }: { l: L; vi: bo
     const r = refs.find((y) => y.code.toUpperCase() === code);
     if (!r) return set({ jobId: "" });
     if (r.id === x.jobId) return;
-    // the Ref decides the template; crew change keeps the NN / VN tab already chosen
-    const template = serviceOf(x.template) === r.service && r.service === "CC" && changed ? x.template : r.template;
+    // the Ref decides the template
+    const template = r.template;
     const typed = template === x.template ? x.typed : {};
     set({ jobId: r.id, template, info: { ...(r.info[template] ?? {}), ...(x.info.procedure && template === "AGY" ? { procedure: x.info.procedure } : {}) }, typed });
   };
   const total = totalOf(x, rates);
-  const list = refs.filter((r) => r.service === serviceOf(x.template));
+  const list = refs.filter((r) => r.service === x.template);
   const rule = "border-t border-slate-200 pt-4 dark:border-slate-700";
 
   return (
-    <Modal title={item ? l("Sửa Ref / Chi phí", "Edit Ref / expense") : l("Thêm Ref / Chi phí", "Add Ref / expense")} hideClose wide onClose={leave}>
+    <Modal title={item ? l("Sửa chi phí", "Edit expense") : l("Thêm chi phí", "Add expense")} hideClose wide onClose={leave}>
       <form
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!x.jobId) return setError(typedRef ? l("Không tìm thấy Ref này. Chọn trong danh sách.", "That Ref wasn't found. Choose one from the list.") : l("Chọn Ref", "Choose a Ref"));
+          if (needsRef(x.template) && !x.jobId) return setError(typedRef ? l("Không tìm thấy Ref này. Chọn trong danh sách.", "That Ref wasn't found. Choose one from the list.") : l("Chọn Ref", "Choose a Ref"));
           if (!x.date) return setError(l("Chọn ngày chi", "Choose the expense date"));
-          if (!x.fund) return setError(l("Chọn nguồn chi", "Choose the source of funds"));
+          const blank = def.info.find((i) => i.required && !x.info[i.key]?.trim());
+          if (blank) return setError(l(`Nhập ${blank.name[0].toLowerCase()}`, `Fill in "${blank.name[1]}"`));
           if (!total) return setError(l("Nhập ít nhất một khoản tiền", "Enter at least one amount"));
           onSave(x);
         }}
@@ -453,30 +454,30 @@ function RefDialog({ l, vi, data, item, start, onClose, onSave }: { l: L; vi: bo
           <h3 className="mb-3 font-semibold uppercase">{def.title}</h3>
           <div className="grid gap-3 sm:grid-cols-2">
             <DatePick name="date" label={l("Ngày chi", "Expense date") + " *"} placeholder={l("Chọn ngày", "Choose a date")} value={x.date} onChange={(v) => set({ date: v })} />
-            <label>
-              <span className={caption}>Ref *</span>
-              <input className={field} list="sheet-refs" autoComplete="off" value={typedRef} placeholder={l("Chọn Ref", "Choose a Ref")} onChange={(e) => pickRef(e.target.value)} />
-              <datalist id="sheet-refs">
-                {list.map((r) => (
-                  <option key={r.id} value={refText(r)} />
-                ))}
-              </datalist>
-              {!list.length && <span className="mt-1 block text-xs text-slate-500">{l("Chưa có hồ sơ nào thuộc loại này.", "No jobs of this type yet.")}</span>}
-            </label>
-            <label>
-              <span className={caption}>{l("Tàu", "Vessel")}</span>
-              <input className={`${field} opacity-60`} disabled value={ref?.vessel ?? ""} placeholder={l("Tự động điền", "Automatic")} />
-            </label>
+            {needsRef(x.template) && (
+              <>
+                <label>
+                  <span className={caption}>Ref *</span>
+                  <input className={field} list="sheet-refs" autoComplete="off" value={typedRef} placeholder={l("Chọn Ref", "Choose a Ref")} onChange={(e) => pickRef(e.target.value)} />
+                  <datalist id="sheet-refs">
+                    {list.map((r) => (
+                      <option key={r.id} value={refText(r)} />
+                    ))}
+                  </datalist>
+                  {!list.length && <span className="mt-1 block text-xs text-slate-500">{l("Chưa có hồ sơ nào thuộc loại này.", "No jobs of this type yet.")}</span>}
+                </label>
+                <label>
+                  <span className={caption}>{l("Tàu", "Vessel")}</span>
+                  <input className={`${field} opacity-60`} disabled value={ref?.vessel ?? ""} placeholder={l("Tự động điền", "Automatic")} />
+                </label>
+              </>
+            )}
             {def.info.map((i) => (
               <label key={i.key}>
-                <span className={caption}>{vi ? i.name[0] : i.name[1]}</span>
+                <span className={caption}>{(vi ? i.name[0] : i.name[1]) + (i.required ? " *" : "")}</span>
                 <input className={field} maxLength={200} value={x.info[i.key] ?? ""} placeholder={i.hint ? (vi ? i.hint[0] : i.hint[1]) : ""} onChange={(e) => set({ info: { ...x.info, [i.key]: e.target.value } })} />
               </label>
             ))}
-            <div>
-              <span className={caption}>{l("Nguồn chi", "Source of funds")} *</span>
-              <Fund l={l} vi={vi} data={data} value={x.fund} onChange={(v) => set({ fund: v })} />
-            </div>
           </div>
         </div>
         <div className={`${rule} space-y-4`}>

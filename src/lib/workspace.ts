@@ -29,15 +29,6 @@ export function serviceName(code: string | null, lang: string) {
     )[code || ""] || "—"
   );
 }
-export const financePages = [
-  "finance",
-  "invoices",
-  "receivable",
-  "payable",
-  "expenses",
-  "transactions",
-  "profitability",
-];
 export const titles: Record<string, [string, string]> = {
   dashboard: ["Tổng quan", "Overview"],
   notifications: ["Thông báo", "Notifications"],

@@ -20,13 +20,7 @@ import {
   UserRoundCheck,
   ChartBar,
   Contact,
-  Wallet,
-  Receipt,
-  ArrowDownLeft,
-  ArrowUpRight,
-  Coins,
   ArrowLeftRight,
-  ChartPie,
   ChartColumn,
   Shield,
   ChevronDown,
@@ -35,8 +29,6 @@ import {
   Settings,
   LogOut,
   PanelLeftClose,
-  FolderKanban,
-  ReceiptText,
   UserRoundPen,
   HandCoins,
   Banknote,
@@ -78,15 +70,6 @@ const icons: Record<string, LucideIcon> = {
   allocation: UserRoundCheck,
   workload: ChartBar,
   employees: Contact,
-  finance: Wallet,
-  invoices: Receipt,
-  receivable: ArrowDownLeft,
-  payable: ArrowUpRight,
-  expenses: Coins,
-  transactions: ArrowLeftRight,
-  profitability: ChartPie,
-  "job-finance": FolderKanban,
-  receipts: ReceiptText,
   "my-expenses": UserRoundPen,
   reimbursements: HandCoins,
   advances: Banknote,
@@ -111,17 +94,19 @@ export function Shell({
   role,
   admin,
   clients,
-  finance,
   allowed,
   count,
   stock = false,
   approver = false,
+  teamApprover = false,
   approvals = 0,
   children,
 }: {
   /** can see Kho & Vật tư */
   stock?: boolean;
   approver?: boolean;
+  /** department lead or deputy: approves, but doesn't pay */
+  teamApprover?: boolean;
   approvals?: number;
   lang: Lang;
   theme: string;
@@ -129,7 +114,6 @@ export function Shell({
   role: string;
   admin: boolean;
   clients: boolean;
-  finance: boolean;
   allowed: string[];
   count: number;
   children: React.ReactNode;
@@ -261,22 +245,11 @@ export function Shell({
             ])}
           {group("taskGroup", ["tasks", "my-tasks", "board", "calendar"])}
           {group("team", ["allocation", "workload", "employees"])}
-          {finance &&
-            group("accounts", [
-              "finance",
-              "job-finance",
-              "invoices",
-              "receivable",
-              "expenses",
-              "payable",
-              "receipts",
-              "transactions",
-              "profitability",
-            ])}
           {group("staffExpenses", [
             "my-expenses",
             "advances",
-            ...(approver ? ["expense-approvals", "reimbursements"] : []),
+            ...(approver || teamApprover ? ["expense-approvals"] : []),
+            ...(approver ? ["reimbursements"] : []),
           ])}
           {group("reporting", ["reports"])}
           {admin &&

@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { getLang } from "@/lib/i18n-server";
 import { canApproveFinance, duplicatesOf } from "@/lib/financeServer";
+import { inTeam, teamOf } from "@/lib/peopleServer";
 import { listExpenses } from "@/lib/expenseQueries";
 import { vnd } from "@/lib/finance";
 import { loadRates } from "@/lib/sheetServer";
@@ -12,10 +13,12 @@ export const metadata = { title: "Chi phí chờ duyệt" };
 
 export default async function Approvals() {
   const u = await requireUser();
-  if (!canApproveFinance(u)) redirect("/my-expenses");
+  const accountant = canApproveFinance(u);
+  const team = await teamOf(u);
+  if (!accountant && !team.size) redirect("/my-expenses");
   const lang = await getLang();
   const vi = lang === "vi";
-  const rows = (await listExpenses(u)).filter((e) => e.status === "SUBMITTED");
+  const rows = (await listExpenses(u, { team })).filter((e) => e.status === "SUBMITTED" && (accountant || inTeam(team, u, e)));
   const flags = new Map(await Promise.all(rows.map(async (e) => [e.id, (await duplicatesOf(e.id)).length] as const)));
   const flagged = [...flags.values()].filter(Boolean).length;
   const missing = rows.filter((e) => !e.files).length;
@@ -31,7 +34,7 @@ export default async function Approvals() {
         </p>
         <p className="help">{vi ? "Mở từng chi phí để xem biên lai, phân bổ và duyệt / trả lại / từ chối." : "Open each expense to check the receipt and allocation, then approve, return or reject."}</p>
       </div>
-        <RatesButton vi={vi} rates={await loadRates()} />
+        {accountant && <RatesButton vi={vi} rates={await loadRates()} />}
       </div>
       <div className="card !p-0">
         <ExpenseTable rows={rows} vi={vi} flags={flags} empty={vi ? "Không có chi phí nào chờ duyệt 🎉" : "Nothing waiting for approval 🎉"} />

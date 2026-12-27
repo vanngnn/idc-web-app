@@ -36,6 +36,20 @@
       "when": 1798336749279,
       "tag": "0004_fleet",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798339649253,
+      "tag": "0005_user_departments",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798389228907,
+      "tag": "0006_overhead_sheets",
+      "breakpoints": true
     }
   ]
 }

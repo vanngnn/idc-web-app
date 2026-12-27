@@ -1,17 +1,17 @@
-/** The five expense templates used per Ref. Shared by the form and the server. */
-import { crewCount, crewLines } from "./crew";
+/** The expense templates used per Ref. Shared by the form and the server. */
+import { crewCount } from "./crew";
 import { deliveriesOf, sortDeliveries } from "./dunnage";
 import { detailValues } from "./workspace";
 
-export const TEMPLATES = ["AGY", "CCNN", "CCVN", "SPP", "DN"] as const;
+export const TEMPLATES = ["AGY", "CC", "SPP", "DN", "OTHER"] as const;
 export type Template = (typeof TEMPLATES)[number];
 export const isTemplate = (v: unknown): v is Template => TEMPLATES.includes(v as Template);
-/** The service whose Refs a template is for. */
-export const serviceOf = (t: Template) => (t === "CCNN" || t === "CCVN" ? "CC" : t);
+/** Other costs belong to no Ref: they are company overhead. Every other template is named after its service. */
+export const needsRef = (t: Template) => t !== "OTHER";
 
 type Text = [vi: string, en: string];
 export type Field = { key: string; name: Text };
-type Def = { tab: string; title: string; info: (Field & { hint?: Text })[]; groups: { name: Text; fields: Field[] }[] };
+type Def = { tab: string; title: string; info: (Field & { hint?: Text; required?: boolean })[]; groups: { name: Text; fields: Field[] }[] };
 
 const EXTRA = { name: ["Chi phí khác", "Other costs"] as Text, fields: [{ key: "extra", name: ["CP phát sinh", "Extra costs"] as Text }] };
 const f = (key: string, vi: string, en: string): Field => ({ key, name: [vi, en] });
@@ -23,21 +23,15 @@ export const TEMPLATE: Record<Template, Def> = {
     info: [{ ...f("procedure", "Thủ tục", "Procedure"), hint: ["Nội dung thủ tục", "What was handled"] }],
     groups: [{ name: ["Thủ tục hiện trường", "On-site formalities"], fields: [f("ctp", "CTP", "Travel allowance (CTP)"), f("site", "Chi phí", "On-site cost")] }, EXTRA],
   },
-  CCNN: {
-    tab: "CC Nước ngoài",
-    title: "Crew Change NN",
-    info: [f("area", "KV", "Area"), f("on", "ON NN", "ON (foreign)"), f("off", "OFF NN", "OFF (foreign)"), f("offDns", "OFF VS DNS", "OFF VS DNS")],
+  CC: {
+    tab: "Crew Change",
+    title: "Crew Change",
+    info: [f("area", "KV", "Area"), f("agent", "Đại lý", "Agent"), f("on", "ON", "ON"), f("off", "OFF", "OFF"), f("offDns", "OFF VS DNS", "OFF VS DNS")],
     groups: [
       { name: ["Công văn & dấu", "Letters & stamps"], fields: [f("letterBp", "Công văn BP", "Border guard letter"), f("letterCv", "Công văn CV", "Port authority letter"), f("stampOut", "Dấu xuất", "Exit stamps"), f("stampIn", "Dấu nhập", "Entry stamps")] },
       { name: ["Hiện trường", "On site"], fields: [f("ctp", "CTP", "Travel allowance (CTP)"), f("portBp", "BP cảng", "Port border guard"), f("meals", "Ăn uống TV", "Crew meals")] },
       EXTRA,
     ],
-  },
-  CCVN: {
-    tab: "CC Việt Nam",
-    title: "Crew Change VN",
-    info: [f("area", "KV", "Area"), f("on", "ON VN", "ON (Vietnamese)"), f("off", "OFF VN", "OFF (Vietnamese)"), f("agent", "Đại lý", "Agent")],
-    groups: [{ name: ["Công văn & dấu", "Letters & stamps"], fields: [f("letterBp", "Công văn BP", "Border guard letter"), f("letterCv", "Công văn CV", "Port authority letter"), f("stampOut", "Dấu xuất", "Exit stamps")] }, EXTRA],
   },
   SPP: {
     tab: "Spare Parts",
@@ -54,6 +48,12 @@ export const TEMPLATE: Record<Template, Def> = {
     title: "Dunnage",
     info: [f("boatRef", "Ref đò", "Boat ref"), f("position", "Vị trí tàu", "Vessel position")],
     groups: [{ name: ["Chi phí", "Costs"], fields: [f("borderGuard", "Biên phòng", "Border guard"), f("crane", "Móc cẩu", "Crane hook"), f("other", "Khác", "Other")] }],
+  },
+  OTHER: {
+    tab: "Chi phí khác",
+    title: "Chi phí khác",
+    info: [{ ...f("procedure", "Nội dung chi", "What it was for"), required: true, hint: ["VD: In ấn, chuyển phát…", "E.g. printing, courier…"] }],
+    groups: [{ name: ["Chi phí", "Costs"], fields: [f("extra", "Số tiền", "Amount")] }],
   },
 };
 export const fieldsOf = (t: Template) => TEMPLATE[t].groups.flatMap((g) => g.fields);
@@ -97,28 +97,20 @@ export const sheetTotal = (a: Record<string, Amount>) => Object.values(a).reduce
 export function sheetTitle(t: Template, d: SheetData) {
   if (d.info.procedure) return d.info.procedure;
   const names = fieldsOf(t).filter((x) => d.amounts[x.key]).map((x) => x.name[0]);
+  if (t === "OTHER") return TEMPLATE[t].title;
   if (t === "AGY" && names.length !== 1) return "Thủ tục hiện trường";
   return names.slice(0, 3).join(", ") + (names.length > 3 ? ` +${names.length - 3}` : "") || TEMPLATE[t].title;
 }
 
 type JobFacts = { service: string | null; port: string | null; instructions: string | null };
-const isVn = (s: string) => /^(VN|VNM|VIE|VIET ?NAM(ESE)?|VIỆT NAM)$/i.test(s.trim());
 
-/** What the job already knows, for each template that fits its service. */
+/** What the job already knows, for the template of its service. */
 export function jobInfo(job: JobFacts): Partial<Record<Template, Record<string, string>>> {
   const v = detailValues(job.instructions);
   const port = job.port ?? "";
   if (job.service === "CC") {
-    const people = (kind: "crewOn" | "crewOff", vn: boolean) => {
-      const lines = crewLines(kind, v);
-      // without a list the nationality is unknown: the planned number goes to the foreign template
-      const n = lines.length ? lines.filter((x) => isVn(x.f.nationality ?? "") === vn).reduce((s, x) => s + (Number(x.f.qty) || 0), 0) : vn ? 0 : crewCount(kind, v);
-      return n ? String(n) : "";
-    };
-    return {
-      CCNN: { area: port, on: people("crewOn", false), off: people("crewOff", false) },
-      CCVN: { area: port, on: people("crewOn", true), off: people("crewOff", true), agent: v.agent ?? "" },
-    };
+    const people = (kind: "crewOn" | "crewOff") => String(crewCount(kind, v) || "");
+    return { CC: { area: port, agent: v.agent ?? "", on: people("crewOn"), off: people("crewOff") } };
   }
   if (job.service === "SPP") return { SPP: { port } };
   if (job.service === "DN") {
@@ -128,11 +120,5 @@ export function jobInfo(job: JobFacts): Partial<Record<Template, Record<string, 
   return { AGY: {} };
 }
 
-/** The template a Ref opens with. Crew change: Vietnamese only when everybody listed is. */
-export function templateFor(job: JobFacts): Template {
-  if (job.service === "SPP" || job.service === "DN") return job.service;
-  if (job.service !== "CC") return "AGY";
-  const v = detailValues(job.instructions);
-  const crew = [...crewLines("crewOn", v), ...crewLines("crewOff", v)];
-  return crew.length && crew.every((x) => isVn(x.f.nationality ?? "")) ? "CCVN" : "CCNN";
-}
+/** The template a Ref opens with. */
+export const templateFor = (job: JobFacts): Template => (job.service === "CC" || job.service === "SPP" || job.service === "DN" ? job.service : "AGY");

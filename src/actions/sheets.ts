@@ -14,7 +14,7 @@ import { storeReceipt } from "@/lib/storage";
 import { vnd } from "@/lib/finance";
 import { canApproveFinance, nextFinanceRef } from "@/lib/financeServer";
 import { loadRates, loadSheets, storeRates } from "@/lib/sheetServer";
-import { computeAmounts, fieldsOf, isTemplate, rateFor, readSheet, serviceOf, sheetTitle, sheetTotal, TEMPLATE, TEMPLATES, type Template } from "@/lib/expenseTemplates";
+import { computeAmounts, fieldsOf, isTemplate, needsRef, rateFor, readSheet, sheetTitle, sheetTotal, TEMPLATE, TEMPLATES, type Template } from "@/lib/expenseTemplates";
 
 export type SheetInput = {
   key: string;
@@ -63,9 +63,10 @@ export async function saveSheets(_p: SheetsResult | undefined, fd: FormData): Pr
 
     const text = (v: unknown, max = 200) => (typeof v === "string" ? v.trim().slice(0, max) : "");
     const prepare = async (x: SheetInput) => {
-      const job = jobs.get(x.jobId);
-      const no = (m: string) => new Refused(`${job?.code ?? "Ref"}: ${m}`, text(x.key));
-      if (!job || !isTemplate(x.template) || (job.service ?? "AGY") !== serviceOf(x.template)) throw no(l("Ref không hợp lệ", "Invalid Ref"));
+      const other = isTemplate(x.template) && !needsRef(x.template);
+      const job = other ? undefined : jobs.get(x.jobId);
+      const no = (m: string) => new Refused(`${job?.code ?? (other ? TEMPLATE[x.template].title : "Ref")}: ${m}`, text(x.key));
+      if (!isTemplate(x.template) || (!other && (job?.service ?? "AGY") !== x.template) || (!other && !job)) throw no(l("Ref không hợp lệ", "Invalid Ref"));
 
       const old = x.id ? await first(db.select().from(t.expenses).where(eq(t.expenses.id, x.id))) : undefined;
       const oldSheet = old && sheets.find((s) => s.expenseId === old.id);
@@ -75,7 +76,7 @@ export async function saveSheets(_p: SheetsResult | undefined, fd: FormData): Pr
         const editable = (mine && (old.status === "DRAFT" || old.status === "RETURNED")) || (accountant && old.status !== "REJECTED" && old.status !== "DRAFT" && !old.reimbursementId);
         if (!editable) throw no(l("Không thể sửa chi phí này", "This expense can't be edited"));
         if (old.status === "APPROVED" && !reason) throw no(l("Nhập lý do khi sửa chi phí đã duyệt", "Give a reason for changing an approved expense"));
-      } else if (job.status === "CANCELLED") throw no(l("Hồ sơ đã hủy", "This job is cancelled"));
+      } else if (job?.status === "CANCELLED") throw no(l("Hồ sơ đã hủy", "This job is cancelled"));
 
       if (!/^\d{4}-\d\d-\d\d$/.test(x.date) || Number.isNaN(Date.parse(x.date))) throw no(l("Chọn ngày chi", "Choose the expense date"));
       const employeeId = old?.employeeId ?? u.id;
@@ -95,14 +96,16 @@ export async function saveSheets(_p: SheetsResult | undefined, fd: FormData): Pr
         info: Object.fromEntries(TEMPLATE[x.template].info.map((i) => [i.key, text(x.info?.[i.key])]).filter(([, v]) => v)),
         amounts: computeAmounts(x.template, Object.fromEntries(fieldsOf(x.template).map((i) => [i.key, text(x.typed?.[i.key], 30)])), rates, saved),
       };
+      const blank = TEMPLATE[x.template].info.find((i) => i.required && !data.info[i.key]);
+      if (blank) throw no(l(`Nhập ${blank.name[0].toLowerCase()}`, `Fill in "${blank.name[1]}"`));
       const total = sheetTotal(data.amounts);
       if (!total) throw no(l("Nhập ít nhất một khoản tiền", "Enter at least one amount"));
       if (total > 1e12) throw no(l("Số tiền quá lớn", "The amount is too large"));
 
       const files = fd.getAll("file:" + x.key).filter((f): f is File => f instanceof File && f.size > 0);
       for (const f of files) if (f.size > 20 * 1024 * 1024) throw no(l(`Tệp ${f.name} lớn hơn 20 MB`, `${f.name} is larger than 20 MB`));
-      const master = job.service === "AGY" || !job.service ? job.id : job.masterId;
-      if (!master) throw no(l("Hồ sơ này chưa gắn với AGY gốc", "This job isn't linked to a master AGY"));
+      const master = !job ? null : job.service === "AGY" || !job.service ? job.id : job.masterId;
+      if (job && !master) throw no(l("Hồ sơ này chưa gắn với AGY gốc", "This job isn't linked to a master AGY"));
       return { x, job, master, old, oldSheet, employeeId, paidBy, advanceId: paidBy === "ADVANCE" ? advanceId : null, data, total, files, note: text(x.note, 1000) || null };
     };
     const ready: Awaited<ReturnType<typeof prepare>>[] = [];
@@ -130,6 +133,7 @@ export async function saveSheets(_p: SheetsResult | undefined, fd: FormData): Pr
           employeeId: r.employeeId,
           advanceId: r.advanceId,
           note: r.note,
+          overhead: !r.job,
         };
         const send = submit && (!old || old.status === "DRAFT" || old.status === "RETURNED");
         const status = send ? ("SUBMITTED" as const) : (old?.status ?? ("DRAFT" as const));
@@ -141,18 +145,20 @@ export async function saveSheets(_p: SheetsResult | undefined, fd: FormData): Pr
           await db.delete(t.expenseAllocations).where(eq(t.expenseAllocations.expenseId, id));
           const gone = (r.x.removeFiles ?? []).map(String);
           if (gone.length) await db.delete(t.expenseFiles).where(and(eq(t.expenseFiles.expenseId, id), inArray(t.expenseFiles.id, gone)));
-          await db.update(t.expenseSheets).set({ jobId: r.job.id, template: r.x.template, data: JSON.stringify(r.data) }).where(eq(t.expenseSheets.expenseId, id));
+          await db.update(t.expenseSheets).set({ jobId: r.job?.id ?? null, template: r.x.template, data: JSON.stringify(r.data) }).where(eq(t.expenseSheets.expenseId, id));
         } else {
           ref = await nextFinanceRef("EXP");
-          id = (await one(db.insert(t.expenses).values({ ...values, ref, status, ...sending, overhead: false, billable: false, createdById: u.id }).returning({ id: t.expenses.id }))).id;
-          await db.insert(t.expenseSheets).values({ expenseId: id, batch, jobId: r.job.id, template: r.x.template, data: JSON.stringify(r.data) });
+          id = (await one(db.insert(t.expenses).values({ ...values, ref, status, ...sending, billable: false, createdById: u.id }).returning({ id: t.expenses.id }))).id;
+          await db.insert(t.expenseSheets).values({ expenseId: id, batch, jobId: r.job?.id ?? null, template: r.x.template, data: JSON.stringify(r.data) });
         }
         // a master AGY without the Agency service carries it as a general cost
-        const serviceJobId = r.job.id === r.master && !hasAgency(r.job) ? null : r.job.id;
-        await db.insert(t.expenseAllocations).values({ expenseId: id, masterId: r.master, serviceJobId, amountVnd: r.total });
+        if (r.job && r.master) {
+          const serviceJobId = r.job.id === r.master && !hasAgency(r.job) ? null : r.job.id;
+          await db.insert(t.expenseAllocations).values({ expenseId: id, masterId: r.master, serviceJobId, amountVnd: r.total });
+        }
         for (const f of stored[i]) await db.insert(t.expenseFiles).values({ ...f, expenseId: id, uploadedById: u.id });
-        await audit(u.id, old?.status === "APPROVED" ? "expense.adjust" : send ? "expense.submit" : old ? "expense.update" : "expense.create", "Expense", [ref, r.job.code, vnd(r.total), old?.status === "APPROVED" ? reason : ""].filter(Boolean).join("; "), id);
-        out.push({ id, ref, code: r.job.code, vnd: r.total });
+        await audit(u.id, old?.status === "APPROVED" ? "expense.adjust" : send ? "expense.submit" : old ? "expense.update" : "expense.create", "Expense", [ref, r.job?.code ?? values.title, vnd(r.total), old?.status === "APPROVED" ? reason : ""].filter(Boolean).join("; "), id);
+        out.push({ id, ref, code: r.job?.code ?? values.title, vnd: r.total });
       }
       return out;
     });
@@ -160,6 +166,9 @@ export async function saveSheets(_p: SheetsResult | undefined, fd: FormData): Pr
     return { ok: true, sent: submit, saved };
   } catch (e) {
     if (e instanceof Refused) return { error: e.message, key: e.key };
+    // before migration 0006 every sheet needs a job
+    if ([e, (e as { cause?: unknown })?.cause].some((x) => (x as { code?: string })?.code === "23502"))
+      return { error: l("Chi phí khác chưa được cài đặt trong cơ sở dữ liệu", "Other costs aren't set up in the database yet") };
     throw e;
   }
 }

@@ -290,9 +290,13 @@ function Debt({ activity, l }: { activity: Awaited<ReturnType<typeof vendorActiv
                     {r.title} {r.note && `· ${r.note}`}
                   </td>
                   <td>
-                    <Link className="link" href="/payable">
-                      {l("Phải trả", "Payable")}
-                    </Link>
+                    {r.jobId ? (
+                      <Link className="link" href={`/jobs/${r.jobId}?tab=finance`}>
+                        {l("Phải trả", "Payable")}
+                      </Link>
+                    ) : (
+                      l("Phải trả", "Payable")
+                    )}
                   </td>
                   <td className={right}>{vnd(left)}</td>
                 </tr>

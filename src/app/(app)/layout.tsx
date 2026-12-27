@@ -6,7 +6,6 @@ import {
   canViewOtherServices,
 } from "@/lib/auth";
 import { getT } from "@/lib/i18n-server";
-import { financeAccess } from "@/lib/portfolio";
 import { PasswordGate } from "@/components/PasswordGate";
 import { Shell } from "@/components/Shell";
 import { codes, services } from "@/lib/workspace";
@@ -14,6 +13,7 @@ import { loadVisibleTasks } from "@/lib/taskQueries";
 import { addDaysIso, todayIso } from "@/lib/format";
 import { canViewStock } from "@/lib/stockServer";
 import { canApproveFinance } from "@/lib/financeServer";
+import { inTeam, teamOf } from "@/lib/peopleServer";
 import { db, t as tables } from "@/db";
 import { eq } from "drizzle-orm";
 import SettingsPage from "./settings/page";
@@ -27,7 +27,9 @@ export default async function AppLayout({
   const { t, lang } = await getT();
   const theme = (await cookies()).get("theme")?.value ?? "system";
   const until = addDaysIso(todayIso(), 3);
-  const count = (await loadVisibleTasks(user)).filter(
+  const accountant = canApproveFinance(user);
+  const [visible, team] = await Promise.all([loadVisibleTasks(user), accountant ? new Set<string>() : teamOf(user)]);
+  const count = visible.filter(
     (x) =>
       x.assigneeId === user.id &&
       x.status !== "DONE" &&
@@ -40,7 +42,6 @@ export default async function AppLayout({
       theme={theme}
       admin={isAdmin(user)}
       clients={canViewOtherServices(user)}
-      finance={financeAccess(user)}
       stock={canViewStock(user)}
       allowed={codes.filter((k) => canByCode(user, services[k], "VIEW"))}
       role={t(`role.${user.role}`)}
@@ -48,10 +49,11 @@ export default async function AppLayout({
         (await cookies()).get("alerts_" + user.id)?.value === "off" ? 0 : count
       }
       userName={user.fullName}
-      approver={canApproveFinance(user)}
+      approver={accountant}
+      teamApprover={team.size > 0}
       approvals={
-        canApproveFinance(user)
-          ? (await db.select({ id: tables.expenses.id }).from(tables.expenses).where(eq(tables.expenses.status, "SUBMITTED"))).length
+        accountant || team.size
+          ? (await db.select({ employeeId: tables.expenses.employeeId, createdById: tables.expenses.createdById, status: tables.expenses.status }).from(tables.expenses).where(eq(tables.expenses.status, "SUBMITTED"))).filter((e) => accountant || inTeam(team, user, e)).length
           : 0
       }
     >

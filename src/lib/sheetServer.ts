@@ -86,7 +86,7 @@ export async function sheetsForEdit(id: string) {
           ref: e.ref,
           status: e.status,
           statusNote: e.statusNote,
-          jobId: s.jobId,
+          jobId: s.jobId ?? "",
           template: s.template,
           date: e.expenseDate,
           fund: e.paidBy === "ADVANCE" ? "ADVANCE:" + e.advanceId : e.paidBy,

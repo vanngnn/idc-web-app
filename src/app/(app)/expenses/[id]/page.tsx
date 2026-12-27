@@ -16,6 +16,7 @@ import { fmtStamp } from "@/lib/dates";
 import { serviceName } from "@/lib/workspace";
 import { loadSheets } from "@/lib/sheetServer";
 import { fieldsOf, isTemplate, readSheet, TEMPLATE } from "@/lib/expenseTemplates";
+import { inTeam, teamOf } from "@/lib/peopleServer";
 import { StatusPill } from "@/components/ExpenseTable";
 import { ExpenseActions } from "@/components/ExpenseActions";
 
@@ -33,7 +34,9 @@ export default async function ExpensePage({ params }: { params: Promise<{ id: st
   const allocs = (await db.select().from(t.expenseAllocations).where(eq(t.expenseAllocations.expenseId, id)));
   const mine = e.createdById === u.id || e.employeeId === u.id;
   const accountant = canApproveFinance(u);
-  if (!seesAllFinance(u) && !mine && !allocs.some((a) => byId.has(a.masterId))) notFound();
+  const team = await teamOf(u);
+  const leads = inTeam(team, u, e);
+  if (!seesAllFinance(u) && !mine && !leads && !allocs.some((a) => byId.has(a.masterId))) notFound();
   if (e.status === "DRAFT" && !mine) notFound();
 
   const files = (await db.select().from(t.expenseFiles).where(eq(t.expenseFiles.expenseId, id)));
@@ -50,7 +53,7 @@ export default async function ExpensePage({ params }: { params: Promise<{ id: st
   const filled = sheet ? readSheet(sheet.data) : null;
   const others = sheet ? sheets.filter((s) => s.batch === sheet.batch && s.expenseId !== id).map((s) => s.expenseId) : [];
   // drafts stay private to their author
-  const together = others.length ? (await db.select().from(t.expenses).where(inArray(t.expenses.id, others))).filter((x) => mine || (seesAllFinance(u) && x.status !== "DRAFT")) : [];
+  const together = others.length ? (await db.select().from(t.expenses).where(inArray(t.expenses.id, others))).filter((x) => mine || (seesAllFinance(u) && x.status !== "DRAFT") || inTeam(team, u, x)) : [];
   const edit = (await expenseForEdit(id))!;
   const canEdit = ((mine && (e.status === "DRAFT" || e.status === "RETURNED")) || (accountant && e.status !== "REJECTED" && !e.reimbursementId));
 
@@ -68,8 +71,8 @@ export default async function ExpensePage({ params }: { params: Promise<{ id: st
 
   return (
     <div className="space-y-4">
-      <Link className="link text-sm" href={seesAllFinance(u) ? "/expenses" : "/my-expenses"}>
-        ← {seesAllFinance(u) ? l("Tất cả chi phí", "All expenses") : l("Chi phí của tôi", "My expenses")}
+      <Link className="link text-sm" href={accountant || leads ? "/expense-approvals" : "/my-expenses"}>
+        ← {accountant || leads ? l("Chi phí chờ duyệt", "Expense approvals") : l("Chi phí của tôi", "My expenses")}
       </Link>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -80,7 +83,7 @@ export default async function ExpensePage({ params }: { params: Promise<{ id: st
             <span className="text-2xl font-bold tabular-nums">{vnd(e.amountVnd)}</span>
           </div>
           {e.statusNote && (e.status === "RETURNED" || e.status === "REJECTED") && (
-            <p className="error mt-2">{l("Ghi chú của kế toán: ", "Accounting note: ")}{e.statusNote}</p>
+            <p className="error mt-2">{l("Ghi chú của người duyệt: ", "Approver's note: ")}{e.statusNote}</p>
           )}
         </div>
         <ExpenseActions
@@ -88,7 +91,7 @@ export default async function ExpensePage({ params }: { params: Promise<{ id: st
           data={(await expenseFormData(u, lang))}
           expense={edit}
           canEdit={canEdit}
-          canDecide={accountant && e.status === "SUBMITTED"}
+          canDecide={(accountant || leads) && e.status === "SUBMITTED"}
           canPaySupplier={accountant && e.status === "APPROVED" && e.paidBy === "SUPPLIER" && !e.supplierPaidAt}
           editHref={sheet ? "/my-expenses/edit?id=" + id : undefined}
           canDelete={e.status === "DRAFT" && e.createdById === u.id}

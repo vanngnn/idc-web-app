@@ -97,13 +97,13 @@ export default async function Dashboard() {
           {
             name: l("Doanh thu tháng", "Monthly revenue"),
             n: money(months[3].revenue),
-            href: "/invoices",
+            href: "",
             Icon: ChartNoAxesCombined,
           },
           {
             name: label(lang, "receivable"),
             n: money(totals(rows).receivable),
-            href: "/receivable",
+            href: "",
             Icon: Wallet,
           },
         ]
@@ -128,7 +128,7 @@ export default async function Dashboard() {
                 r.date < today &&
                 balance(r, rows) > 0,
             ).length,
-            "/receivable",
+            "",
           ],
         ]
       : []),
@@ -153,23 +153,34 @@ export default async function Dashboard() {
       <div
         className={`grid grid-cols-2 gap-3 ${stats.length === 6 ? "xl:grid-cols-3" : "xl:grid-cols-4"}`}
       >
-        {stats.map(({ name, n, href, Icon }) => (
-          <Link
-            href={href}
-            key={href}
-            className="card !p-4 transition hover:border-sky-400"
-          >
-            <div className="row muted">
-              {name}
-              <Icon size={17} />
-            </div>
-            <div
-              className={`mt-2 break-words text-xl font-semibold tracking-tight lg:text-2xl ${Icon === ClockAlert && late ? "text-rose-600" : ""}`}
+        {stats.map(({ name, n, href, Icon }) => {
+          const body = (
+            <>
+              <div className="row muted">
+                {name}
+                <Icon size={17} />
+              </div>
+              <div
+                className={`mt-2 break-words text-xl font-semibold tracking-tight lg:text-2xl ${Icon === ClockAlert && late ? "text-rose-600" : ""}`}
+              >
+                {n}
+              </div>
+            </>
+          );
+          return href ? (
+            <Link
+              href={href}
+              key={name}
+              className="card !p-4 transition hover:border-sky-400"
             >
-              {n}
+              {body}
+            </Link>
+          ) : (
+            <div key={name} className="card !p-4">
+              {body}
             </div>
-          </Link>
-        ))}
+          );
+        })}
       </div>
       <div className="grid gap-4 xl:grid-cols-2">
         <section className="card stack">
@@ -216,20 +227,31 @@ export default async function Dashboard() {
           <h2 className="section-title">
             {l("Cần chú ý", "Requires attention")}
           </h2>
-          {attention.map(([name, n, href]) => (
-            <Link
-              key={name}
-              href={String(href)}
-              className="row text-sm hover:underline"
-            >
-              {name}
-              <span
-                className={`pill ${n ? "bg-amber-100 text-amber-900" : "bg-slate-100 text-slate-600"}`}
+          {attention.map(([name, n, href]) => {
+            const body = (
+              <>
+                {name}
+                <span
+                  className={`pill ${n ? "bg-amber-100 text-amber-900" : "bg-slate-100 text-slate-600"}`}
+                >
+                  {n}
+                </span>
+              </>
+            );
+            return href ? (
+              <Link
+                key={name}
+                href={String(href)}
+                className="row text-sm hover:underline"
               >
-                {n}
-              </span>
-            </Link>
-          ))}
+                {body}
+              </Link>
+            ) : (
+              <div key={name} className="row text-sm">
+                {body}
+              </div>
+            );
+          })}
         </section>
         {finance && (
           <section className="card">

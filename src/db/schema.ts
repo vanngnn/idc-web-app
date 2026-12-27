@@ -307,8 +307,9 @@ export const expenseSheets = pgTable(
     expenseId: text("expense_id").primaryKey().references(() => expenses.id, { onDelete: "cascade" }),
     /** expenses sent together share this */
     batch: text("batch").notNull(),
-    jobId: text("job_id").notNull().references(() => jobs.id),
-    template: text("template").notNull(), // AGY | CCNN | CCVN | SPP | DN
+    /** null for other costs, which belong to no job */
+    jobId: text("job_id").references(() => jobs.id),
+    template: text("template").notNull(), // AGY | CC | SPP | DN | OTHER
     /** JSON: { info: {field: text}, amounts: {field: {vnd, qty?, rate?}} } */
     data: text("data").notNull(),
     createdAt: createdAt(),
@@ -578,4 +579,22 @@ export const vessels = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("vessel_owner_idx").on(t.ownerId)],
+);
+
+// ───────────────────────── Main department (Phòng ban chính) ─────────────────────────
+
+/** Where a person belongs. Separate from departmentAccess: it decides who approves their expenses, not what they can open. */
+export const userDepartments = pgTable(
+  "user_departments",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    departmentId: text("department_id")
+      .notNull()
+      .references(() => departments.id),
+    /** leads and deputies approve the department's expenses */
+    position: text("position").$type<"LEAD" | "DEPUTY" | "STAFF">().notNull().default("STAFF"),
+  },
+  (t) => [index("user_department_idx").on(t.departmentId)],
 );

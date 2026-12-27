@@ -221,15 +221,6 @@ export async function Ledger({
           )
         );
       })}
-      {page === "transactions" && (
-        <div className="flex gap-3">
-          {["receivable", "payable"].map((k) => (
-            <Link className="btn" key={k} href={"/" + k}>
-              {title(k)} ↗
-            </Link>
-          ))}
-        </div>
-      )}
       {(page === "payable" || page === "transactions") && <SupplierBills u={u} lang={lang} paid={page === "transactions"} />}
       {page !== "profitability" && (
         <section className="card divide-y dark:divide-slate-700">
