@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { ChevronRight, Paperclip } from "lucide-react";
-import { db, t, first } from "@/db";
+import { db, t } from "@/db";
 import { eq, inArray } from "drizzle-orm";
 import { canByCode, type CurrentUser } from "@/lib/auth";
 import { balanceOf, tripAccountName } from "@/lib/agy";
+import { loadRecords, withRemitted } from "@/lib/paymentsServer";
 import type { Lang } from "@/lib/i18n";
 import type { Job } from "@/lib/portfolio";
 import { financeAccess } from "@/lib/portfolio";
@@ -88,7 +89,7 @@ export async function JobFinance({
   const ft = menu
     ? menu.some(([k]) => k === sp.ft) ? sp.ft! : "menu"
     : tabs.some(([k]) => k === sp.ft) ? sp.ft! : tabs[0][0];
-  const call = ft === "trip" ? await first(db.select().from(t.agencyCalls).where(eq(t.agencyCalls.ref, master.code))) : undefined;
+  const call = ft === "trip" ? (await withRemitted(await db.select().from(t.agencyCalls).where(eq(t.agencyCalls.ref, master.code))))[0] : undefined;
   const href = (patch: Record<string, string>) => {
     const p = new URLSearchParams({ tab: "finance", ...(sp.svc ? { svc: sp.svc } : {}), ...(sp.ft ? { ft: sp.ft } : {}), ...patch });
     return "?" + p.toString();
@@ -179,7 +180,7 @@ export async function JobFinance({
             <dl className="grid gap-4 sm:grid-cols-3">
               {[
                 ["Trip Account", call.tripAccount],
-                [l("Đã nhận", "Received"), (call.advanceAmount ?? 0) + (call.payment1Amount ?? 0) + (call.payment2Amount ?? 0)],
+                [l("Đã nhận", "Received"), (call.advanceAmount ?? 0) + (call.payment1Amount ?? 0) + (call.payment2Amount ?? 0) + call.remitted],
                 [l("Còn lại", "Balance"), balanceOf(call)],
               ].map(([k, v]) => (
                 <div key={k}>
@@ -207,7 +208,7 @@ export async function JobFinance({
       {(ft === "invoice" || ft === "payments") && (
         <Ledger
           jobs={[j]}
-          rows={(await db.select().from(t.records)).filter((r) => r.jobId === j.id)}
+          rows={(await loadRecords()).filter((r) => r.jobId === j.id)}
           lang={lang}
           u={u}
           page={ft === "invoice" ? "invoices" : "transactions"}
@@ -334,7 +335,7 @@ export async function JobFinance({
       {ft === "invoices" && financeAccess(u) && (
         <Ledger
           jobs={[master, ...all.filter((x) => x.masterId === master.id)]}
-          rows={(await db.select().from(t.records)).filter((r) => r.jobId && ids.includes(r.jobId))}
+          rows={(await loadRecords()).filter((r) => r.jobId && ids.includes(r.jobId))}
           lang={lang}
           u={u}
           page="finance"

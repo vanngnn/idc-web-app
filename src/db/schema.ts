@@ -613,3 +613,42 @@ export const userDepartments = pgTable(
   },
   (t) => [index("user_department_idx").on(t.departmentId)],
 );
+
+// ───────────────────────── Payments (Tài chính & Kế toán) ─────────────────────────
+
+/**
+ * Money received from clients, paid to suppliers, or moved for another reason. One bank transfer that
+ * settles several debts is one row per debt, sharing a batch. Soft-deleted.
+ */
+export const payments = pgTable(
+  "payments",
+  {
+    id: id(),
+    batch: text("batch").notNull(),
+    direction: text("direction").$type<"IN" | "OUT">().notNull(),
+    date: text("date").notNull(), // YYYY-MM-DD
+    amount: doublePrecision("amount").notNull(), // in `currency`
+    currency: text("currency").$type<Currency>().notNull(),
+    /** what it settles: an AGY call, an invoice, a supplier's expense, a stock slip, an older cost record; null = something else */
+    targetType: text("target_type").$type<"call" | "inv" | "exp" | "nk" | "rec">(),
+    targetId: text("target_id"),
+    /** client or supplier name on the day, or what an unlinked payment was for */
+    party: text("party").notNull(),
+    method: text("method").$type<"BANK" | "CASH">().notNull(),
+    account: text("account"),
+    reference: text("reference"),
+    note: text("note"),
+    createdById: text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    deletedAt: ts("deleted_at"),
+  },
+  (t) => [index("payment_target_idx").on(t.targetType, t.targetId), index("payment_date_idx").on(t.date)],
+);
+
+/** Handling and transport charged on a stock purchase, on top of its materials. */
+export const stockCosts = pgTable("stock_costs", {
+  moveId: text("move_id").primaryKey().references(() => stockMoves.id, { onDelete: "cascade" }),
+  extraVnd: money("extra_vnd").notNull(),
+  updatedById: text("updated_by_id").references(() => users.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+});

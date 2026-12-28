@@ -222,7 +222,7 @@ export default async function Page({
                 href={
                   r.kind === "document"
                     ? "/documents"
-                    : `/jobs/${r.jobId}?tab=finance`
+                    : ({ invoice: "/receivable", expense: "/payable" } as Record<string, string>)[r.kind] ?? "/transactions"
                 }
               >
                 {r.title}

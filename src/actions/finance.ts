@@ -13,6 +13,8 @@ import { CATEGORY_GROUPS, equalSplit, vnd } from "@/lib/finance";
 import { foldersFor } from "@/lib/docFolders";
 import { INVOICE_FOLDER, PRIVATE_FOLDERS } from "@/lib/crew";
 import { portfolio } from "@/lib/portfolio";
+import { loadPayments, paidOn } from "@/lib/paymentsServer";
+import { syncSupplierPaid } from "@/lib/supplierPaid";
 import { inTeam, teamOf } from "@/lib/peopleServer";
 import { canEditJobDept } from "@/lib/auth";
 import {
@@ -76,6 +78,11 @@ export async function saveExpense(_p: SaveResult | undefined, fd: FormData): Pro
     if (!employeeId) employeeId = u.id;
     if (employeeId !== u.id && !accountant) return { error: l("Chỉ kế toán được nhập thay nhân viên khác", "Only accounting can enter expenses for someone else") };
   } else employeeId = employeeId || null;
+
+  // money already paid to the supplier belongs to this expense
+  const paid = old ? (await paidOn("exp", old.id)).reduce((n, p) => n + p.amount, 0) : 0;
+  if (paid && (paidBy !== "SUPPLIER" || amountVnd < paid))
+    return { error: l(`Đã ghi nhận trả nhà cung cấp ${vnd(paid)}. Xóa khoản thanh toán đó trong Phải trả trước khi sửa.`, `${vnd(paid)} was already paid to the supplier. Remove that payment under Accounts payable first.`) };
 
   let advanceId: string | null = null;
   if (paidBy === "ADVANCE") {
@@ -154,6 +161,7 @@ export async function saveExpense(_p: SaveResult | undefined, fd: FormData): Pro
       for (const s of stored)
         await db.insert(t.expenseFiles)
                   .values({ expenseId, fileName: s.name, mime: s.mime, size: s.size, sha256: s.sha256, uploadedById: u.id });
+      if (paid) await syncSupplierPaid(expenseId);
       return { expenseId, ref };
     });
 
@@ -214,7 +222,14 @@ export async function markSupplierPaid(id: string) {
   if (!canApproveFinance(u)) return { error: "Permission denied" };
   const e = (await first(db.select().from(t.expenses).where(eq(t.expenses.id, id))));
   if (!e || e.status !== "APPROVED" || e.paidBy !== "SUPPLIER" || e.supplierPaidAt) return { error: "Not allowed" };
-  await db.update(t.expenses).set({ supplierPaidAt: new Date() }).where(eq(t.expenses.id, id));
+  const known = await loadPayments();
+  if (known === null) await db.update(t.expenses).set({ supplierPaidAt: new Date() }).where(eq(t.expenses.id, id));
+  else
+    await db.transaction(async () => {
+      const left = e.amountVnd - (await paidOn("exp", id)).reduce((n, p) => n + p.amount, 0);
+      if (left > 0) await db.insert(t.payments).values({ batch: crypto.randomUUID(), direction: "OUT", date: todayIso(), amount: left, currency: "VND", targetType: "exp", targetId: id, party: e.merchant ?? e.title, method: "BANK", createdById: u.id });
+      await syncSupplierPaid(id);
+    });
   (await audit(u.id, "expense.supplier_paid", "Expense", e.ref, id));
   refresh();
   return { ok: true };

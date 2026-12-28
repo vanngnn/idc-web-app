@@ -5,6 +5,7 @@ import { requireUser, canByCode } from "@/lib/auth";
 import { getT } from "@/lib/i18n-server";
 import { agencyPics, parseYear } from "@/lib/config";
 import { balanceOf, type AgyRow } from "@/lib/agy";
+import { withRemitted } from "@/lib/paymentsServer";
 import { AgyView } from "./AgyView";
 
 export const metadata = { title: "AGY" };
@@ -39,11 +40,11 @@ export default async function AgyPage({ searchParams }: { searchParams: SP }) {
   if (/^\d{4}-\d{2}$/.test(month))
     conds.push(like(t.agencyCalls.arrivalDate, `${month}%`));
 
-  const all = (await db
+  const all = (await withRemitted(await db
       .select()
       .from(t.agencyCalls)
       .where(and(...conds))
-      .orderBy(desc(t.agencyCalls.ref), asc(t.agencyCalls.createdAt))) as unknown as AgyRow[];
+      .orderBy(desc(t.agencyCalls.ref), asc(t.agencyCalls.createdAt)))) as unknown as AgyRow[];
 
   const hasBalance = (r: AgyRow) => {
     const b = balanceOf(r);

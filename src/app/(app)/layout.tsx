@@ -12,7 +12,7 @@ import { codes, services } from "@/lib/workspace";
 import { loadVisibleTasks } from "@/lib/taskQueries";
 import { addDaysIso, todayIso } from "@/lib/format";
 import { canViewStock } from "@/lib/stockServer";
-import { canApproveFinance } from "@/lib/financeServer";
+import { canApproveFinance, seesAllFinance } from "@/lib/financeServer";
 import { inTeam, teamOf } from "@/lib/peopleServer";
 import { db, t as tables } from "@/db";
 import { eq } from "drizzle-orm";
@@ -42,6 +42,7 @@ export default async function AppLayout({
       theme={theme}
       admin={isAdmin(user)}
       clients={canViewOtherServices(user)}
+      finance={seesAllFinance(user)}
       stock={canViewStock(user)}
       allowed={codes.filter((k) => canByCode(user, services[k], "VIEW"))}
       role={t(`role.${user.role}`)}

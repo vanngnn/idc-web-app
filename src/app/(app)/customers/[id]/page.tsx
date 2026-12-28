@@ -1,5 +1,6 @@
+import { seesAllFinance } from "@/lib/financeServer";
 import { RecordStamp } from "@/components/RecordStamp";
-import { portfolio, financeAccess, totals, money } from "@/lib/portfolio";
+import { portfolio } from "@/lib/portfolio";
 import { label } from "@/lib/workspace";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -31,14 +32,6 @@ export default async function CustomerPage({
   if (!c) notFound();
 
   const jobs = (await portfolio(user)).filter((j) => j.customerId === id);
-  const rows = (await db
-      .select()
-      .from(t.records))
-    .filter(
-      (r) =>
-        r.customerId === id && r.jobId && jobs.some((j) => j.id === r.jobId),
-    );
-  const sum = totals(rows);
   const trips = (await db
       .select({
         id: t.customerTrips.id,
@@ -75,6 +68,9 @@ export default async function CustomerPage({
           </div>
         </div>
         <div className="flex items-center gap-1 text-sm">
+          {seesAllFinance(user) && (
+            <Link className="btn mr-2" href={`/receivable/${id}`}>{lang === "vi" ? "Xem công nợ" : "Open account"}</Link>
+          )}
           <Link className="chip" href={`/customers/${id}?year=${year - 1}`}>
             ← {year - 1}
           </Link>
@@ -101,28 +97,6 @@ export default async function CustomerPage({
             </Link>
           </div>
         ))}
-        {financeAccess(user) && (
-          <>
-            <p>
-              {label(lang, "receivable")} · {money(sum.receivable)}
-            </p>
-            {rows
-              .filter((r) => ["invoice", "receipt"].includes(r.kind))
-              .map((r) => (
-                <Link
-                  key={r.id}
-                  className="link block"
-                  href={"/jobs/" + r.jobId + "?tab=finance"}
-                >
-                  {label(
-                    lang,
-                    r.kind === "invoice" ? "invoices" : "transactions",
-                  )}{" "}
-                  · {r.title} · {money(r.amount || 0)}
-                </Link>
-              ))}
-          </>
-        )}
       </section>
       <CustomerDetail
         lang={lang}

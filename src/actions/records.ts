@@ -12,6 +12,7 @@ import { approver, balance, portfolio, financeAccess } from "@/lib/portfolio";
 import { str } from "@/lib/format";
 import { codes, type Service } from "@/lib/workspace";
 import { audit } from "@/lib/audit";
+import { loadPayments, loadRecords } from "@/lib/paymentsServer";
 import { getLang } from "@/lib/i18n-server";
 export async function recordAction(
   _old: { message: string; ok: boolean } | null,
@@ -20,12 +21,13 @@ export async function recordAction(
   const u = await requireUser(),
     vi = (await getLang()) === "vi",
     v = (key: string) => str(fd.get(key));
+  await loadPayments(); // finds out outside the transaction whether the table exists
   const ok = await db.transaction(
       async () => {
         const kind = v("kind"),
           id = v("id"),
           job = (await portfolio(u)).find((j) => j.id === v("jobId"));
-        const rows = (await db.select().from(t.records)),
+        const rows = (await loadRecords()),
           r = rows.find((x) => x.id === id);
         const sales = canEditOtherServices(u),
           finance = financeAccess(u) && canByCode(u, "ACCOUNTING", "FULL");

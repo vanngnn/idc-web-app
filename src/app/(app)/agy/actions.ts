@@ -6,6 +6,7 @@ import { db, t, first, one } from "@/db";
 import { requireUser, canByCode, assert } from "@/lib/auth";
 import type { LoadType } from "@/db/schema";
 import { audit, diff } from "@/lib/audit";
+import { paidOn } from "@/lib/paymentsServer";
 import { parseMoney, str } from "@/lib/format";
 import { nextAgyRef } from "@/lib/numbering";
 import {
@@ -71,6 +72,10 @@ export async function saveVoyage(
           : eq(t.agencyCalls.ref, ref),
       )));
   if (clash) return { error: tr("err.refTaken") };
+
+  const currency = fd.get("currency") === "VND" ? "VND" : "USD";
+  if (existing && existing.currency !== currency && (await paidOn("call", existing.id)).length)
+    return { error: (await getT()).lang === "vi" ? "Phải thu đã ghi nhận thanh toán cho hồ sơ này nên không đổi được loại tiền." : "Payments were already recorded for this job, so its currency can't change." };
 
   const loadType = str(fd.get("loadType"));
   const owner = (await loadFleet()) && (await db.transaction(() => ensureVessel(vesselName, user.id)));

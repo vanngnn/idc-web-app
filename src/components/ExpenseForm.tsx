@@ -20,12 +20,15 @@ export function ExpenseForm({
   data,
   expense,
   defaultTargets = [],
+  supplier,
   onClose,
 }: {
   lang: Lang;
   data: ExpenseFormData;
   expense?: ExpenseEdit;
   defaultTargets?: string[];
+  /** a bill of this supplier, still to be paid */
+  supplier?: string;
   onClose: () => void;
 }) {
   const vi = lang === "vi";
@@ -37,11 +40,11 @@ export function ExpenseForm({
   const [amount, setAmount] = useState(expense ? String(expense.amount) : "");
   const [currency, setCurrency] = useState(expense?.currency ?? "VND");
   const [rate, setRate] = useState(expense && expense.currency !== "VND" ? String(expense.exchangeRate) : "");
-  const [paidBy, setPaidBy] = useState(expense?.paidBy ?? "EMPLOYEE");
+  const [paidBy, setPaidBy] = useState(expense?.paidBy ?? (supplier ? "SUPPLIER" : "EMPLOYEE"));
   const [employee, setEmployee] = useState(expense?.employeeId ?? data.me.id);
   const [overhead, setOverhead] = useState(expense?.overhead ?? false);
   const [targets, setTargets] = useState<string[]>(expense?.targets ?? defaultTargets);
-  const [merchant, setMerchant] = useState(expense?.merchant ?? "");
+  const [merchant, setMerchant] = useState(expense?.merchant ?? supplier ?? "");
   const [q, setQ] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [removed, setRemoved] = useState<string[]>([]);
@@ -381,6 +384,7 @@ export function ExpenseButton(props: {
   lang: Lang;
   data: ExpenseFormData;
   defaultTargets?: string[];
+  supplier?: string;
   label?: string;
   className?: string;
 }) {
@@ -390,7 +394,7 @@ export function ExpenseButton(props: {
       <button className={props.className ?? "btn-primary"} onClick={() => setOpen(true)}>
         {props.label ?? (props.lang === "vi" ? "+ Thêm chi phí" : "+ Add expense")}
       </button>
-      {open && <ExpenseForm lang={props.lang} data={props.data} defaultTargets={props.defaultTargets} onClose={() => setOpen(false)} />}
+      {open && <ExpenseForm lang={props.lang} data={props.data} defaultTargets={props.defaultTargets} supplier={props.supplier} onClose={() => setOpen(false)} />}
     </>
   );
 }

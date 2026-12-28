@@ -10,6 +10,8 @@ import { fmtQty, toQty } from "@/lib/dunnage";
 import { storeReceipt } from "@/lib/storage";
 import { PREFIX, STARTER, balances, nameKey, namesOf, type StockPlace, type StockType } from "@/lib/stock";
 import { findVendor, priceOn } from "@/lib/vendors";
+import { purchaseCost } from "@/lib/accountsServer";
+import { loadPayments, paidOn } from "@/lib/paymentsServer";
 import { canEditStock, loadMaterials, loadStock } from "@/lib/stockServer";
 
 /** Names and units of the materials in use, for the dunnage form. */
@@ -28,6 +30,7 @@ async function run(work: (u: CurrentUser, l: L) => Promise<void>): Promise<Stock
     vi = (await getLang()) === "vi";
   const l: L = (a, b) => (vi ? a : b);
   if (!canEditStock(u)) return { error: l("Bạn không có quyền sửa kho vật tư", "You can't edit stock") };
+  await loadPayments(); // finds out outside the transaction whether the table exists
   try {
     await db.transaction(() => work(u, l));
   } catch (e) {
@@ -162,11 +165,14 @@ export async function saveSlip(_prev: StockResult | undefined, fd: FormData): Pr
       orderNo: get(fd, "orderNo") || null,
       note: get(fd, "note", 1000) || null,
     };
+    const paid = old ? (await paidOn("nk", old.id)).reduce((n, p) => n + p.amount, 0) : 0;
+    if (paid && (values.status !== "DONE" || values.party !== old!.party)) throw new Refused(l("Phiếu này đã có thanh toán cho nhà cung cấp, nên không đổi được nhà cung cấp hoặc trạng thái.", "This purchase already has a supplier payment, so its supplier and status can't change."));
     const row = old
       ? await one(db.update(t.stockMoves).set(values).where(eq(t.stockMoves.id, old.id)).returning())
       : await one(db.insert(t.stockMoves).values({ ...values, type, ref: await nextRef(type, date), createdById: u.id }).returning());
     if (old) await db.delete(t.stockLines).where(eq(t.stockLines.moveId, old.id));
     await db.insert(t.stockLines).values(lines.map((x) => ({ ...x, moveId: row.id })));
+    if (paid && (await purchaseCost(row.id))(row.id).total < paid) throw new Refused(l("Tổng tiền thấp hơn số đã trả nhà cung cấp", "The total is below what was already paid to the supplier"));
 
     const drop = fd.getAll("dropFile").map(String);
     if (old && drop.length) {
@@ -216,6 +222,7 @@ export async function deleteSlip(_prev: StockResult | undefined, fd: FormData): 
   return run(async (u, l) => {
     const row = await first(db.select().from(t.stockMoves).where(eq(t.stockMoves.id, get(fd, "id"))));
     if (!row || row.deletedAt) throw new Refused(l("Phiếu này không còn nữa. Tải lại trang.", "This slip no longer exists. Reload the page."));
+    if ((await paidOn("nk", row.id)).length) throw new Refused(l("Phiếu này đã có thanh toán cho nhà cung cấp. Xóa thanh toán trong Phải trả trước.", "This purchase already has a supplier payment. Remove it under Accounts payable first."));
     await db.update(t.stockMoves).set({ deletedAt: new Date() }).where(eq(t.stockMoves.id, row.id));
     await audit(u.id, "stock.delete", "Stock", row.ref, row.id);
   });

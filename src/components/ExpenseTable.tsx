@@ -3,19 +3,11 @@ import { Paperclip } from "lucide-react";
 import { EXPENSE_STATUS, categoryName, paidByShort, paymentState, vnd } from "@/lib/finance";
 import type { ExpenseRow } from "@/lib/expenseQueries";
 import { fmtDate } from "@/lib/format";
+import { chargedText } from "@/lib/expenseText";
 
 export function StatusPill({ status, vi }: { status: string; vi: boolean }) {
   const s = EXPENSE_STATUS[status];
   return <span className={`pill whitespace-nowrap ${s?.[2] ?? ""}`}>{s ? (vi ? s[0] : s[1]) : status}</span>;
-}
-
-/** Where an expense is charged: one job ref, "3 hồ sơ AGY", or overhead. */
-export function chargedTo(e: ExpenseRow, vi: boolean) {
-  if (e.overhead) return vi ? "Chi phí chung công ty" : "Company overhead";
-  const masters = new Set(e.lines.map((x) => x.masterId));
-  if (e.lines.length === 1) return e.lines[0].serviceCode ?? e.lines[0].masterCode;
-  if (masters.size > 1) return vi ? `${masters.size} hồ sơ AGY` : `${masters.size} AGY jobs`;
-  return `${e.lines[0].masterCode} · ${e.lines.length} ${vi ? "dịch vụ" : "services"}`;
 }
 
 export function ExpenseTable({
@@ -71,7 +63,7 @@ export function ExpenseTable({
                   </div>
                 </td>
                 <td className="whitespace-nowrap">{fmtDate(e.expenseDate)}</td>
-                <td className="whitespace-nowrap">{chargedTo(e, vi)}</td>
+                <td className="whitespace-nowrap">{chargedText(e, vi)}</td>
                 <td>{e.employee ?? "—"}</td>
                 <td>{paidByShort(e.paidBy, vi)}</td>
                 <td className="whitespace-nowrap text-right tabular-nums">

@@ -71,8 +71,8 @@ export default async function ExpensePage({ params }: { params: Promise<{ id: st
 
   return (
     <div className="space-y-4">
-      <Link className="link text-sm" href={accountant || leads ? "/expense-approvals" : "/my-expenses"}>
-        ← {accountant || leads ? l("Chi phí chờ duyệt", "Expense approvals") : l("Chi phí của tôi", "My expenses")}
+      <Link className="link text-sm" href={seesAllFinance(u) ? "/expenses" : leads ? "/expense-approvals" : "/my-expenses"}>
+        ← {seesAllFinance(u) ? l("Tất cả chi phí", "All expenses") : leads ? l("Chi phí chờ duyệt", "Expense approvals") : l("Chi phí của tôi", "My expenses")}
       </Link>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>

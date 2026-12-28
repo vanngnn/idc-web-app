@@ -12,12 +12,12 @@ import { vendorFinder } from "@/lib/vendorServer";
 import { VendorName } from "./VendorInput";
 
 /** Approved "supplier" expenses by supplier: still to pay (Phải trả), or already paid (Giao dịch). */
-export async function SupplierBills({ u, lang, paid }: { u: CurrentUser; lang: Lang; paid: boolean }) {
+export async function SupplierBills({ u, lang, paid, jobIds }: { u: CurrentUser; lang: Lang; paid: boolean; /** only expenses charged to these jobs */ jobIds?: string[] }) {
   if (!seesAllFinance(u)) return null;
   const l = (vi: string, en: string) => (lang === "vi" ? vi : en);
   const find = await vendorFinder(u);
   const groups = new Map<string, { name: string; id?: string; rows: ExpenseRow[] }>();
-  for (const e of await listExpenses(u)) {
+  for (const e of await listExpenses(u, { jobIds })) {
     if (e.paidBy !== "SUPPLIER" || e.status !== "APPROVED" || !!e.supplierPaidAt !== paid) continue;
     const v = find(e.merchant);
     const key = v?.id ?? nameKey(e.merchant ?? "");
@@ -34,7 +34,6 @@ export async function SupplierBills({ u, lang, paid }: { u: CurrentUser; lang: L
         <h2 className="section-title">{paid ? l("Đã trả nhà cung cấp", "Paid to suppliers") : l("Chi phí chưa trả nhà cung cấp", "Unpaid supplier expenses")}</h2>
         <strong className="tabular-nums">{vnd(list.reduce((n, g) => n + sum(g.rows), 0))}</strong>
       </div>
-      <p className="muted mb-2">{l("Từ mục Tất cả chi phí, không cộng vào số liệu bên dưới.", "From All expenses; not included in the figures below.")}</p>
       {list.map((g) => (
         <details key={g.id ?? g.name} className="border-t border-slate-100 py-3 dark:border-slate-800">
           <summary className="cursor-pointer">
@@ -56,7 +55,9 @@ export async function SupplierBills({ u, lang, paid }: { u: CurrentUser; lang: L
                   {e.invoiceNo && ` · ${e.invoiceNo}`}
                   {e.supplierPaidAt && ` · ${l("trả ngày", "paid")} ${fmtDay(e.supplierPaidAt)}`}
                 </span>
-                <span className="tabular-nums">{vnd(e.amountVnd)}</span>
+                <span className="flex items-center gap-3 tabular-nums">
+                  {vnd(e.amountVnd)}
+                </span>
               </li>
             ))}
           </ul>

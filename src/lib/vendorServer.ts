@@ -6,7 +6,8 @@ import { crewLines } from "./crew";
 import { deliveriesOf } from "./dunnage";
 import { listExpenses } from "./expenseQueries";
 import { seesAllFinance } from "./financeServer";
-import { balance, financeAccess, portfolio } from "./portfolio";
+import { financeAccess, portfolio } from "./portfolio";
+import { loadRecords } from "./paymentsServer";
 import { canViewStock, loadStock, missingTable } from "./stockServer";
 import { detailValues, itemsOf } from "./workspace";
 import { findVendor } from "./vendors";
@@ -43,7 +44,7 @@ export async function vendorActivity(u: CurrentUser, v: Vendor, all: Vendor[], v
   const l = (a: string, b: string) => (vi ? a : b);
   const mine = (name: string | null | undefined) => findVendor(all, name)?.id === v.id;
   const money = seesAllFinance(u);
-  const [expenses, jobs, stock, records] = await Promise.all([listExpenses(u), portfolio(u), canViewStock(u) ? loadStock() : null, money ? db.select().from(t.records) : []]);
+  const [expenses, jobs, stock, records] = await Promise.all([listExpenses(u), portfolio(u), canViewStock(u) ? loadStock() : null, money ? loadRecords() : []]);
 
   const uses: Use[] = [];
   for (const j of jobs) {
@@ -66,8 +67,7 @@ export async function vendorActivity(u: CurrentUser, v: Vendor, all: Vendor[], v
     slips: (stock?.entries ?? []).filter((e) => e.type === "IN" && mine(e.party)),
     uses,
     /** the older ledger behind Phải trả and Giao dịch */
-    bills: bills.filter((r) => r.state === "approved").map((r) => ({ r, left: balance(r, records) })),
+    bills: bills.filter((r) => r.state === "approved").map((r) => ({ r })),
     payments: records.filter((r) => r.kind === "payment" && r.state === "posted" && bills.some((b) => b.id === r.sourceId)),
-    unpaid: own.filter((e) => e.paidBy === "SUPPLIER" && e.status === "APPROVED" && !e.supplierPaidAt),
   };
 }

@@ -23,17 +23,19 @@ export type AgyRow = {
   payment2Date: string | null;
   payment2Amount: number | null;
   tripAccountPdf: string | null;
+  /** received later and recorded under Phải thu */
+  remitted?: number;
 };
 
 /**
- * Balance = Trip Account − advance − payment 1 − payment 2.
+ * Balance = Trip Account − advance − payment 1 − payment 2 − payments recorded under Phải thu.
  * null when there is no Trip Account yet ("Chưa có TA").
  * NOTE: confirm the sign convention with Accounting.
  */
 export function balanceOf(
   r: Pick<
     AgyRow,
-    "tripAccount" | "advanceAmount" | "payment1Amount" | "payment2Amount"
+    "tripAccount" | "advanceAmount" | "payment1Amount" | "payment2Amount" | "remitted"
   >,
 ) {
   if (r.tripAccount === null || r.tripAccount === undefined) return null;
@@ -41,7 +43,8 @@ export function balanceOf(
     r.tripAccount -
     (r.advanceAmount ?? 0) -
     (r.payment1Amount ?? 0) -
-    (r.payment2Amount ?? 0);
+    (r.payment2Amount ?? 0) -
+    (r.remitted ?? 0);
   return Math.round(b * 100) / 100;
 }
 

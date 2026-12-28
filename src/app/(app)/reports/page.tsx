@@ -1,5 +1,7 @@
 import { financeAccess } from "@/lib/portfolio";
-import { Ledger } from "@/components/Ledger";
+import { loadProfit } from "@/lib/register";
+import { profitRows } from "@/lib/profitRows";
+import { ProfitTable } from "@/components/finance/ProfitTable";
 import Link from "next/link";
 import { db, t } from "@/db";
 import { requireUser, canViewDept } from "@/lib/auth";
@@ -7,6 +9,7 @@ import { getT, deptName } from "@/lib/i18n-server";
 import { getActiveUsers, getDepartments } from "@/lib/data";
 import { loadVisibleTasks } from "@/lib/taskQueries";
 import { todayIso } from "@/lib/format";
+import { label } from "@/lib/workspace";
 
 export const metadata = { title: "Reports" };
 
@@ -131,16 +134,10 @@ export default async function ReportsPage({
       <div>
         <h1 className="h1">{tr("nav.reports")}</h1>
         {financeAccess(user) && (
-          <Ledger
-            u={user}
-            lang={lang}
-            page="profitability"
-            jobs={jobs}
-            rows={(await db
-                          .select()
-                          .from(t.records))
-              .filter((r) => r.jobId && jobIds.has(r.jobId))}
-          />
+          <section className="card my-3 !p-0">
+            <h2 className="section-title px-5 py-3">{label(lang, "profitability")}</h2>
+            <ProfitTable {...profitRows(await loadProfit(user, lang === "vi", {}, jobIds), lang)} vi={lang === "vi"} />
+          </section>
         )}
         <p className="muted">{tr("rep.subtitle")}</p>
       </div>

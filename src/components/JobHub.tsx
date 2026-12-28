@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { balanceOf, tripAccountName } from "@/lib/agy";
+import { withRemitted } from "@/lib/paymentsServer";
 import { db, t } from "@/db";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { canByCode, canEditJobDept, type CurrentUser } from "@/lib/auth";
@@ -77,7 +78,7 @@ export async function JobHub({
       portfolio(u),
       loadVisibleTasks(u),
       db.select().from(t.records),
-      db.select().from(t.agencyCalls),
+      db.select().from(t.agencyCalls).then(withRemitted),
       j.service === "AGY" && canViewFleet(u) ? loadFleet() : null,
       Promise.all(
         codes
@@ -330,7 +331,7 @@ export async function JobHub({
                   [l("Ngày rời", "Sailed"), fmtDate(call.departureDate)],
                   [l("Hàng hóa", "Cargo"), [call.quantity, call.cargo].filter(Boolean).join(" ")],
                   ["Trip Account", call.tripAccount === null ? l("Chưa có", "None yet") : money(call.tripAccount, call.currency)],
-                  [l("Đã nhận", "Received"), money((call.advanceAmount ?? 0) + (call.payment1Amount ?? 0) + (call.payment2Amount ?? 0), call.currency)],
+                  [l("Đã nhận", "Received"), money((call.advanceAmount ?? 0) + (call.payment1Amount ?? 0) + (call.payment2Amount ?? 0) + call.remitted, call.currency)],
                   [l("Còn lại", "Balance"), balanceOf(call) === null ? "—" : money(balanceOf(call)!, call.currency)],
                 ].map(([k, v]) => (
                   <div key={k}>

@@ -19,6 +19,10 @@ import {
   ChartBar,
   Contact,
   ArrowLeftRight,
+  ArrowDownLeft,
+  ArrowUpRight,
+  ReceiptText,
+  ChartPie,
   ChartColumn,
   Shield,
   ChevronDown,
@@ -66,6 +70,11 @@ const icons: Record<string, LucideIcon> = {
   allocation: UserRoundCheck,
   workload: ChartBar,
   employees: Contact,
+  receivable: ArrowDownLeft,
+  payable: ArrowUpRight,
+  expenses: ReceiptText,
+  transactions: ArrowLeftRight,
+  profitability: ChartPie,
   "my-expenses": UserRoundPen,
   reimbursements: HandCoins,
   advances: Banknote,
@@ -92,12 +101,15 @@ export function Shell({
   clients,
   allowed,
   count,
+  finance = false,
   stock = false,
   approver = false,
   teamApprover = false,
   approvals = 0,
   children,
 }: {
+  /** can see Tài chính & Kế toán */
+  finance?: boolean;
   /** can see Kho & Vật tư */
   stock?: boolean;
   approver?: boolean;
@@ -241,6 +253,7 @@ export function Shell({
             ])}
           {group("taskGroup", ["tasks"])}
           {group("team", ["allocation", "workload", "employees"])}
+          {finance && group("accounts", ["receivable", "payable", "expenses", "transactions", "profitability"])}
           {group("staffExpenses", [
             "my-expenses",
             "advances",

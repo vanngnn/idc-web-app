@@ -73,7 +73,9 @@ export async function Ledger({
       (r) =>
         kinds[page]?.includes(r.kind) &&
         (!["receivable", "payable"].includes(page) ||
-          (due(r) && balance(r, rows) > 0)),
+          (due(r) && balance(r, rows) > 0) ||
+          // invoices on their way to the client are dealt with here too
+          (page === "receivable" && ["draft", "approved"].includes(r.state))),
     )
     .reverse();
   const amount = (max?: number) => (
@@ -116,64 +118,13 @@ export async function Ledger({
           ))}
         </div>
       )}
-      {["finance", "profitability"].includes(page) && (
-        <section className="card overflow-auto">
-          <h2 className="section-title mb-3">{title("profitability")}</h2>
-          <table className="table">
-            <thead>
-              <tr>
-                {[
-                  "REF",
-                  l("Doanh thu", "Revenue"),
-                  title("expenses"),
-                  l("Lợi nhuận", "Profit"),
-                  "%",
-                ].map((h) => (
-                  <th key={h}>{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {[...jobs, null].map((j) => {
-                const s = j
-                  ? totals(rows.filter((r) => r.jobId === j.id))
-                  : summary;
-                return (
-                  <tr key={j?.id || "total"} className={j ? "" : "font-bold"}>
-                    <td>
-                      {j ? (
-                        <Link
-                          className="link"
-                          href={"/jobs/" + j.id + "?tab=finance"}
-                        >
-                          {j.code}
-                        </Link>
-                      ) : (
-                        l("Tổng", "Total")
-                      )}
-                    </td>
-                    <td>{money(s.revenue)}</td>
-                    <td>{money(s.cost)}</td>
-                    <td>{money(s.profit)}</td>
-                    <td>
-                      {s.revenue
-                        ? ((100 * s.profit) / s.revenue).toFixed(1)
-                        : "—"}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </section>
-      )}
       {(page === "documents"
         ? ["document"]
         : !finance
           ? []
           : page === "finance"
             ? ["invoice", "expense"]
-            : page === "invoices"
+            : page === "invoices" || page === "receivable"
               ? ["invoice"]
               : page === "expenses"
                 ? ["expense"]
@@ -221,8 +172,7 @@ export async function Ledger({
           )
         );
       })}
-      {(page === "payable" || page === "transactions") && <SupplierBills u={u} lang={lang} paid={page === "transactions"} />}
-      {page !== "profitability" && (
+      {page === "transactions" && <SupplierBills u={u} lang={lang} paid jobIds={jobs.map((j) => j.id)} />}
         <section className="card divide-y dark:divide-slate-700">
           {!list.length && (
             <p className="muted">{l("Chưa có dữ liệu", "No records yet")}</p>
@@ -314,7 +264,6 @@ export async function Ledger({
             );
           })}
         </section>
-      )}
     </div>
   );
 }

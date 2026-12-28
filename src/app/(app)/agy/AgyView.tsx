@@ -52,7 +52,7 @@ export function AgyView({
       advance: sum((r) => r.advanceAmount),
       ta: sum((r) => r.tripAccount),
       p1: sum((r) => r.payment1Amount),
-      p2: sum((r) => r.payment2Amount),
+      p2: sum((r) => (r.payment2Amount ?? 0) + (r.remitted ?? 0)),
       bal: sum((r) => balanceOf(r)),
     };
   };
@@ -221,6 +221,11 @@ export function AgyView({
                   </td>
                   <td className="text-right tabular-nums">
                     {fmtMoney(r.payment2Amount, r.currency)}
+                    {!!r.remitted && (
+                      <a className="link block whitespace-nowrap text-xs" href="/receivable?tab=remittance" title={lang === "vi" ? "Ghi nhận trong Phải thu" : "Recorded under Accounts receivable"}>
+                        + {fmtMoney(r.remitted, r.currency)}
+                      </a>
+                    )}
                   </td>
                   <td className="whitespace-nowrap text-right tabular-nums">
                     {bal === null ? (

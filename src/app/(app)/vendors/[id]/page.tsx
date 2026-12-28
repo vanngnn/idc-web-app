@@ -11,7 +11,9 @@ import { paymentState, vnd } from "@/lib/finance";
 import { canViewStock, loadMaterials } from "@/lib/stockServer";
 import { contactsOf, groupLabel, vendorLabel } from "@/lib/vendors";
 import { canEditBank, canEditVendors, canViewBank, canViewVendors, loadVendors, vendorActivity } from "@/lib/vendorServer";
-import { StatusPill, chargedTo } from "@/components/ExpenseTable";
+import { StatusPill } from "@/components/ExpenseTable";
+import { chargedText } from "@/lib/expenseText";
+import { seesAllFinance } from "@/lib/financeServer";
 import { ActiveBadge } from "@/components/vendors/ActiveBadge";
 import { VendorSetup } from "@/components/vendors/VendorSetup";
 import { EditVendor } from "@/components/vendors/VendorForm";
@@ -33,7 +35,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const tab = (await searchParams).tab ?? "info",
     canEdit = canEditVendors(u),
     seeBank = canViewBank(u);
-  const activity = tab === "transactions" || tab === "debt" ? await vendorActivity(u, v, all, vi) : null;
+  const activity = tab === "transactions" ? await vendorActivity(u, v, all, vi) : null;
   const people = tab === "docs" || tab === "activity" ? new Map((await db.select({ id: t.users.id, n: t.users.fullName }).from(t.users)).map((x) => [x.id, x.n])) : new Map<string, string>();
   const safe = seeBank ? v : { ...v, bankName: null, bankAccount: null, bankHolder: null };
 
@@ -46,8 +48,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const tabs: [string, string][] = [
     ["info", l("Thông tin", "Details")],
     ["goods", l("Vật tư & Dịch vụ", "Materials & services")],
-    ["transactions", l("Giao dịch", "Transactions")],
-    ["debt", l("Công nợ", "Owed")],
+    ["transactions", l("Lịch sử cung cấp", "Supply history")],
     ["docs", l("Tài liệu", "Documents")],
     ["activity", l("Hoạt động", "Activity")],
   ];
@@ -68,7 +69,10 @@ export default async function Page({ params, searchParams }: { params: Promise<{
           </p>
           <ActiveBadge active={v.active} vi={vi} />
         </div>
-        {canEdit && <EditVendor vi={vi} v={safe} bank={canEditBank(u)} />}
+        <div className="flex flex-wrap justify-end gap-2">
+          {seesAllFinance(u) && <Link className="btn" href={`/payable/${id}`}>{l("Xem công nợ", "Open account")}</Link>}
+          {canEdit && <EditVendor vi={vi} v={safe} bank={canEditBank(u)} />}
+        </div>
       </div>
       <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
         {fact(l("Mã số thuế", "Tax code"), v.taxCode)}
@@ -146,7 +150,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
                             {e.title}
                             {e.invoiceNo && <div className="text-xs text-slate-500">{l("Hóa đơn", "Invoice")} {e.invoiceNo}</div>}
                           </td>
-                          <td className="whitespace-nowrap">{e.lines.length || e.overhead ? chargedTo(e, vi) : "—"}</td>
+                          <td className="whitespace-nowrap">{chargedText(e, vi)}</td>
                           <td className={right}>{vnd(e.amountVnd)}</td>
                           <td>
                             <StatusPill status={e.status} vi={vi} /> <span className={`text-xs ${cls}`}>{pay}</span>
@@ -225,14 +229,6 @@ export default async function Page({ params, searchParams }: { params: Promise<{
         </div>
       )}
 
-      {tab === "debt" &&
-        activity &&
-        (!activity.money ? (
-          <p className="muted">{l("Chỉ bộ phận tài chính xem được công nợ.", "Only finance can see what is owed.")}</p>
-        ) : (
-          <Debt activity={activity} l={l} />
-        ))}
-
       {tab === "docs" && (
         <VendorDocs
           vi={vi}
@@ -248,66 +244,6 @@ export default async function Page({ params, searchParams }: { params: Promise<{
 }
 
 type L = (a: string, b: string) => string;
-
-function Debt({ activity, l }: { activity: Awaited<ReturnType<typeof vendorActivity>>; l: L }) {
-  const open = activity.bills.filter((b) => b.left > 0);
-  const total = activity.unpaid.reduce((n, e) => n + e.amountVnd, 0) + open.reduce((n, b) => n + b.left, 0);
-  return (
-    <div className="space-y-4">
-      <div>
-        <div className="muted">{l("Còn phải trả", "Still to pay")}</div>
-        <div className={`text-2xl font-semibold tabular-nums ${total ? "text-red-600 dark:text-red-400" : ""}`}>{vnd(total)}</div>
-      </div>
-      {total > 0 && (
-        <div className="overflow-x-auto">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>{l("Ngày", "Date")}</th>
-                <th>{l("Nội dung", "What")}</th>
-                <th>{l("Nguồn", "From")}</th>
-                <th className="!text-right">{l("Còn lại", "Outstanding")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {activity.unpaid.map((e) => (
-                <tr key={e.id}>
-                  <td className="whitespace-nowrap">{fmtDate(e.expenseDate)}</td>
-                  <td>
-                    <Link className="link" href={"/expenses/" + e.id}>
-                      {e.ref}
-                    </Link>{" "}
-                    {e.title} {e.invoiceNo && `· ${e.invoiceNo}`}
-                  </td>
-                  <td>{l("Tất cả chi phí", "Expenses")}</td>
-                  <td className={right}>{vnd(e.amountVnd)}</td>
-                </tr>
-              ))}
-              {open.map(({ r, left }) => (
-                <tr key={r.id}>
-                  <td className="whitespace-nowrap">{r.date ? `${l("Hạn", "Due")} ${fmtDate(r.date)}` : "—"}</td>
-                  <td>
-                    {r.title} {r.note && `· ${r.note}`}
-                  </td>
-                  <td>
-                    {r.jobId ? (
-                      <Link className="link" href={`/jobs/${r.jobId}?tab=finance`}>
-                        {l("Phải trả", "Payable")}
-                      </Link>
-                    ) : (
-                      l("Phải trả", "Payable")
-                    )}
-                  </td>
-                  <td className={right}>{vnd(left)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
-  );
-}
 
 async function Activity({ id, people, l }: { id: string; people: Map<string, string>; l: L }) {
   const log = await db.select().from(t.auditLogs).where(eq(t.auditLogs.entityId, id)).orderBy(desc(t.auditLogs.createdAt)).limit(200);
