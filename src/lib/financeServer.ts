@@ -9,6 +9,7 @@ import { financeAccess, portfolio, type Job } from "./portfolio";
 import { workingYear } from "./numbering";
 import { hasAgency, isDirect } from "./workspace";
 import { sheetJobs } from "./sheetServer";
+import { leftOn, paidParts } from "./payrollBooks";
 import { foldersFor } from "./docFolders";
 
 // ───────── permissions ─────────
@@ -159,6 +160,7 @@ export async function jobFinance(master: Job, all: Job[]) {
       .from(t.records))
     .filter((r) => r.kind === "invoice" && r.state === "issued" && r.jobId && ids.includes(r.jobId));
 
+  const parts = await paidParts();
   const lines: ServiceLine[] = [];
   const line = (key: string, code: string, service: string | null) => {
     const mine = allocs.filter((x) => (key === "general" ? !x.a.serviceJobId : x.a.serviceJobId === key));
@@ -172,7 +174,7 @@ export async function jobFinance(master: Job, all: Job[]) {
         .reduce((s, r) => s + (r.amount || 0), 0),
       expenses: sum((x) => x.e.status === "APPROVED"),
       pending: sum((x) => x.e.status === "SUBMITTED"),
-      reimbursable: sum((x) => x.e.status === "APPROVED" && x.e.paidBy === "EMPLOYEE" && !x.e.reimbursementId),
+      reimbursable: mine.reduce((s, { a, e }) => s + (e.status === "APPROVED" && e.paidBy === "EMPLOYEE" && !e.reimbursementId && e.amountVnd ? Math.round((a.amountVnd * leftOn(e, parts)) / e.amountVnd) : 0), 0),
     });
   };
   const direct = isDirect(master);

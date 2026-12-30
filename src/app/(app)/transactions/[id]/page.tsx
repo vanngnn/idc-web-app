@@ -15,7 +15,7 @@ import { clientChoices } from "@/lib/payForms";
 import { loadReports, type MoneyReport } from "@/lib/reportsMoney";
 import { reportRefs } from "@/lib/reportRefs";
 import { REPORT_STATUS, isPdf, type Slip } from "@/lib/reportStatus";
-import { fmtDate } from "@/lib/format";
+import { fmtDate, todayIso } from "@/lib/format";
 import { slipOf, twinFinder } from "@/lib/twins";
 import { plainText } from "@/lib/vendorCosts";
 import { loadLedgerFiles } from "@/lib/vendorLedgerServer";
@@ -26,6 +26,10 @@ import { loadReportWeeks, reportWeek } from "@/lib/weekReportServer";
 import { ReportForm } from "@/components/finance/ReportForm";
 import { ReviewForm, type Payee } from "@/components/finance/ReviewForm";
 import { Evidence } from "@/components/finance/SlipFields";
+import { monthName, stepMonth } from "@/lib/payroll";
+import { leftOn, paidParts } from "@/lib/payrollBooks";
+import { payrollMonth } from "@/lib/payrollServer";
+import { refundParties } from "@/lib/refunds";
 import { TwinBox } from "@/components/finance/TwinBox";
 
 export const metadata = { title: "Giao dịch" };
@@ -40,7 +44,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const reports = (await loadReports()) ?? [],
     r = reports.find((x) => x.id === id),
     own = r?.submittedById === u.id;
-  if (!r || (!own && !seesAllFinance(u))) notFound();
+  if (!r || (!own && !(r.kind === "SALARY" ? canApproveFinance(u) : seesAllFinance(u)))) notFound();
   const [files, users] = await Promise.all([loadLedgerFiles("sub:" + id), db.select({ id: t.users.id, n: t.users.fullName }).from(t.users)]);
   const names = new Map(users.map((x) => [x.id, x.n])),
     name = (x: string | null) => names.get(x ?? "") ?? "—",
@@ -93,7 +97,8 @@ export default async function Page({ params, searchParams }: { params: Promise<{
 }
 
 async function Review({ u, vi, r, slip }: { u: CurrentUser; vi: boolean; r: MoneyReport; slip: Slip }) {
-  const [IN, OUT, customers, list, users, due, advances, weeks, accounts, refs] = await Promise.all([
+  const months = [0, -1, -2].map((n) => stepMonth((/^\d{4}-\d\d/.test(slip.date) ? slip.date : todayIso()).slice(0, 7), n));
+  const [IN, OUT, customers, list, users, due, advances, weeks, accounts, refs, parts, payroll] = await Promise.all([
     loadReceivables(u, vi),
     loadPayables(u, vi),
     db.select().from(t.customers),
@@ -104,6 +109,8 @@ async function Review({ u, vi, r, slip }: { u: CurrentUser; vi: boolean; r: Mone
     loadReportWeeks(),
     accountChoices(),
     reportRefs(u),
+    paidParts(),
+    Promise.all(months.map((m) => payrollMonth(m, vi))),
   ]);
   const vendors = new Map<string, Payee>((list ?? []).map((v) => [v.id, { id: v.id, text: v.name, left: 0, debts: [] }]));
   for (const a of OUT.accounts) vendors.set(a.id, { id: a.id, text: a.name, left: a.left, debts: debtsOf(a) });
@@ -114,12 +121,13 @@ async function Review({ u, vi, r, slip }: { u: CurrentUser; vi: boolean; r: Mone
       const byWeek = Map.groupBy(due.filter((e) => e.employeeId === x.id).sort((a, b) => a.expenseDate.localeCompare(b.expenseDate)), (e) => reportWeek(e, weeks));
       return {
         id: x.id, name: x.n, active: x.active,
-        weeks: [...byWeek].sort(([a], [b]) => a.localeCompare(b)).map(([k, own]) => { const w = weekFrom(k); return { name: w ? weekName(w, vi) : k, due: own.map((e) => ({ id: e.id, ref: e.ref, date: e.expenseDate, title: e.title, amount: e.amountVnd })) }; }),
+        weeks: [...byWeek].sort(([a], [b]) => a.localeCompare(b)).map(([k, own]) => { const w = weekFrom(k); return { name: w ? weekName(w, vi) : k, due: own.map((e) => ({ id: e.id, ref: e.ref, date: e.expenseDate, title: e.title, amount: leftOn(e, parts) })) }; }),
         approved: advances.filter((a) => a.status === "APPROVED" && a.employeeId === x.id).map((a) => ({ id: a.id, ref: a.ref, purpose: a.purpose, amount: a.amountVnd })),
+        payroll: payroll.flatMap((p, i) => { const y = p.ready && p.rows.find((z) => z.id === x.id); return y ? [{ month: months[i], name: monthName(months[i], vi), listed: y.listed, left: y.left, salaryLeft: y.salaryLeft, expenseLeft: y.expenseLeft }] : []; }),
         open: held.filter(({ a }) => a.employeeId === x.id).map(({ a, b }) => ({ id: a.id, ref: a.ref, purpose: a.purpose, balance: b.balance, pending: b.pending })),
       };
     })
-    .filter((x) => x.active || x.weeks.length || x.approved.length || x.open.length)
+    .filter((x) => x.active || x.weeks.length || x.approved.length || x.open.length || x.payroll.length)
     .sort((a, b) => a.name.localeCompare(b.name, "vi"));
 
   // guessed from the names, accounts and Refs on the receipt, where names have no accents; accounting can change it
@@ -135,6 +143,6 @@ async function Review({ u, vi, r, slip }: { u: CurrentUser; vi: boolean; r: Mone
     employeeId = staff.find((x) => words(x.name) === payee || words(x.name) === payer)?.id ?? "",
     toUs = us(payee) || ours(slip.payeeAccount, slip.payeeBank),
     fromUs = us(payer) || ours(slip.payerAccount, slip.payerBank);
-  const kind = toUs && fromUs ? "INTERNAL" : payingClient && vendorId && !fromUs ? "DIRECT" : employeeId && toUs ? "SETTLE" : toUs || (payingClient && !vendorId) || (!slip.payee && slip.payer && !fromUs) ? "CLIENT" : employeeId && !vendorId ? "STAFF" : "VENDOR";
-  return <ReviewForm vi={vi} id={r.id} slip={slip} start={{ kind, vendorId, clientId: clients.some((c) => c.id === clientId) ? clientId : "", employeeId }} vendors={[...vendors.values()].sort((a, b) => a.text.localeCompare(b.text, "vi"))} clients={clients} staff={staff} accounts={accounts} refs={refs} />;
+  const kind = toUs && fromUs ? "INTERNAL" : payingClient && vendorId && !fromUs ? "DIRECT" : employeeId && toUs ? "SETTLE" : toUs || (payingClient && !vendorId) || (!slip.payee && slip.payer && !fromUs) ? "CLIENT" : employeeId && !vendorId ? (/ (luong|thuong) /.test(words(slip.content)) && staff.find((x) => x.id === employeeId)?.payroll.length ? "SALARY" : "STAFF") : "VENDOR";
+  return <ReviewForm vi={vi} id={r.id} slip={slip} start={{ kind, vendorId, clientId: clients.some((c) => c.id === clientId) ? clientId : "", employeeId }} vendors={[...vendors.values()].sort((a, b) => a.text.localeCompare(b.text, "vi"))} clients={clients} staff={staff} accounts={accounts} refs={refs} refunds={{ OUT: refundParties(OUT.accounts, "OUT", vi), IN: refundParties(IN.accounts, "IN", vi) }} />;
 }

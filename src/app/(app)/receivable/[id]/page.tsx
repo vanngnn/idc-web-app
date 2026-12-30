@@ -133,7 +133,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
               <tbody>
                 {rows.map((r) => {
                   const p = r.parts[0];
-                  return <tr key={r.key}><td className="whitespace-nowrap">{fmtDate(r.date) || "—"}</td><td>{r.batch ? <Link className="link font-medium" href={"/transactions/detail/" + r.batch}>{slips?.get(r.batch) ?? l("Xem", "Open")}</Link> : p.what || "—"}{p.reference && <div className="text-xs text-slate-500">{p.reference}</div>}</td><td>{shortRefs(r.parts.map((x) => x.ref), 3) || (p.free ? l("Chưa phân bổ", "Not allocated") : "—")}</td><td>{p.method || "—"}</td><td className={`${num} font-semibold ${good}`}>{m(-r.amount)}</td></tr>;
+                  return <tr key={r.key}><td className="whitespace-nowrap">{fmtDate(r.date) || "—"}</td><td>{r.batch ? <Link className="link font-medium" href={"/transactions/detail/" + r.batch}>{slips?.get(r.batch) ?? l("Xem", "Open")}</Link> : p.what || "—"}{p.reference && <div className="text-xs text-slate-500">{p.reference}</div>}</td><td>{shortRefs(r.parts.map((x) => x.ref), 3) || (p.free ? l("Chưa phân bổ", "Not allocated") : "—")}</td><td>{p.method || "—"}</td><td className={`${num} font-semibold ${r.amount > 0 ? "" : good}`}>{r.amount > 0 && <span className="block text-xs font-normal text-slate-500">{l("Hoàn tiền", "Refund")}</span>}{m(-r.amount)}</td></tr>;
                 })}
               </tbody>
             </table>

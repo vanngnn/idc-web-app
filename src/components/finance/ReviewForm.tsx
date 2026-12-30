@@ -11,9 +11,12 @@ import type { RefChoice } from "@/lib/reportRefs";
 import type { Slip } from "@/lib/reportStatus";
 import { Field, Modal } from "../Modal";
 import { AccountSelect } from "./BankAccounts";
+import { readAmount, writeAmount } from "./amount";
 import { BeforeAfter, DebtPicker, pickedRows, pickedTotal, type Picked } from "./DebtPicker";
 import { RefPicker } from "./RefPicker";
 import type { Client } from "./RemittanceForm";
+import type { RefundParty } from "@/lib/refunds";
+import { RefundFields, refundCredit, type RefundChoice } from "./RefundDialog";
 import { SlipFields } from "./SlipFields";
 
 export type Payee = { id: string; text: string; left: number; debts: Debt[] };
@@ -26,12 +29,14 @@ export type Colleague = {
   approved: { id: string; ref: string; purpose: string; amount: number }[];
   /** paid out and not settled: positive is to be returned, negative was spent above it */
   open: { id: string; ref: string; purpose: string; balance: number; pending: number }[];
+  /** recent payroll months */
+  payroll: { month: string; name: string; listed: boolean; left: number; salaryLeft: number; expenseLeft: number }[];
 };
 type Side = "OUT" | "IN";
 type How = "REF" | "TOTAL" | "ADVANCE";
 
 /** Accounting checks the figures, says what a transfer was and what it settles. Nothing changes until this is confirmed. */
-export function ReviewForm({ vi, id, start, slip, vendors, clients, staff, accounts, refs }: { vi: boolean; id: string; start: { kind: Kind; vendorId: string; clientId: string; employeeId: string }; slip: Slip; vendors: Payee[]; clients: Client[]; staff: Colleague[]; accounts: AccountChoice[]; refs: RefChoice[] }) {
+export function ReviewForm({ vi, id, start, slip, vendors, clients, staff, accounts, refs, refunds }: { vi: boolean; id: string; start: { kind: Kind; vendorId: string; clientId: string; employeeId: string }; slip: Slip; vendors: Payee[]; clients: Client[]; staff: Colleague[]; accounts: AccountChoice[]; refs: RefChoice[]; /** who can give money back or get it back */ refunds: Record<Side, RefundParty[]> }) {
   const l = (a: string, b: string) => (vi ? a : b);
   const router = useRouter();
   const [s, setS] = useState(slip),
@@ -44,6 +49,9 @@ export function ReviewForm({ vi, id, start, slip, vendors, clients, staff, accou
     [future, setFuture] = useState<Record<Side, string[]>>({ OUT: [], IN: [] }),
     [expenseIds, setExpenseIds] = useState<string[]>([]),
     [advanceId, setAdvanceId] = useState(""),
+    [refund, setRefund] = useState<RefundChoice>({ accountId: "", source: "" }),
+    [month, setMonth] = useState(""),
+    [expensePart, setExpensePart] = useState<number | null>(null),
     [purpose, setPurpose] = useState(""),
     [accountId, setAccountId] = useState(() => (accounts.filter((a) => a.last4 && a.last4 === (start.kind === "CLIENT" ? slip.payeeAccount : slip.payerAccount))[0]?.id ?? "")),
     [toAccountId, setToAccountId] = useState(""),
@@ -67,10 +75,18 @@ export function ReviewForm({ vi, id, start, slip, vendors, clients, staff, accou
     repaid = due.filter((x) => expenseIds.includes(x.id)).reduce((n, x) => n + x.amount, 0),
     over = person?.open.filter((a) => a.balance < 0) ?? [],
     surplus = person?.open.filter((a) => a.balance > 0) ?? [];
-  const wrongCur = cur !== "VND" && !["CLIENT", "OTHER_IN", "OTHER_OUT", "INTERNAL"].includes(kind);
+  const wrongCur = cur !== "VND" && !["CLIENT", "CLIENT_BACK", "OTHER_IN", "OTHER_OUT", "INTERNAL"].includes(kind);
+  const pay = person?.payroll.find((p) => p.month === month) ?? person?.payroll.find((p) => p.left > 0) ?? person?.payroll[0],
+    // salary first, expenses with what is left of the transfer, unless accounting says otherwise
+    toExpenses = pay ? Math.min(amount, expensePart ?? Math.min(pay.expenseLeft, Math.max(0, amount - Math.max(0, pay.salaryLeft)))) : 0,
+    toSalary = amount - toExpenses;
+  const back: Side | "" = kind === "VENDOR_BACK" ? "OUT" : kind === "CLIENT_BACK" ? "IN" : "",
+    credit = back ? refundCredit(refunds[back], refund, cur) : undefined;
   const ready =
     amount > 0 && !!s.date && !wrongCur &&
     (kind === "STAFF" ? !!person && (advanceId ? -(over.find((a) => a.id === advanceId)?.balance ?? 0) === amount : repaid === amount)
+      : back ? !!credit && amount <= credit.max
+      : kind === "SALARY" ? !!pay && toExpenses <= pay.expenseLeft && (!toSalary || pay.listed)
       : kind === "ADVANCE" ? !!employeeId && (advanceId ? person?.approved.find((a) => a.id === advanceId)?.amount === amount : !!purpose.trim())
       : kind === "SETTLE" ? surplus.find((a) => a.id === advanceId)?.balance === amount
       : kind === "INTERNAL" ? !!accountId && !!toAccountId && accountId !== toAccountId
@@ -93,21 +109,21 @@ export function ReviewForm({ vi, id, start, slip, vendors, clients, staff, accou
       router.push("/transactions?tab=pending");
     });
   };
-  const decision = (): Decision => ({ kind, slip: s, accountId, toAccountId, vendorId, vendorRows: rowsOf("OUT"), clientId, clientRows: rowsOf("IN"), employeeId, expenseIds: advanceId ? [] : expenseIds, advanceId: ["STAFF", "ADVANCE", "SETTLE"].includes(kind) ? advanceId : "", purpose, note });
-  const kinds: [Kind, string][] = [["VENDOR", l("Thanh toán Vendor", "Vendor payment")], ["CLIENT", l("Khách hàng thanh toán", "Client payment")], ["DIRECT", l("Khách hàng trả trực tiếp Vendor", "Client paid the vendor directly")], ["STAFF", l("Hoàn ứng nhân viên", "Staff reimbursement")], ["ADVANCE", l("Tạm ứng nhân viên", "Staff advance")], ["SETTLE", l("Nhân viên hoàn trả tạm ứng", "Advance returned by an employee")], ["INTERNAL", l("Chuyển tiền nội bộ", "Internal transfer")], ["OTHER_IN", l("Thu khác", "Other income")], ["OTHER_OUT", l("Chi khác", "Other payment")]];
+  const decision = (): Decision => ({ kind, slip: s, accountId, toAccountId, vendorId, vendorRows: rowsOf("OUT"), clientId, clientRows: rowsOf("IN"), employeeId, expenseIds: advanceId ? [] : expenseIds, refund, month: pay?.month ?? "", expensePart: toExpenses, left: pay?.left ?? 0, advanceId: ["STAFF", "ADVANCE", "SETTLE"].includes(kind) ? advanceId : "", purpose, note });
+  const kinds: [Kind, string][] = [["VENDOR", l("Thanh toán Vendor", "Vendor payment")], ["CLIENT", l("Khách hàng thanh toán", "Client payment")], ["VENDOR_BACK", l("Vendor hoàn tiền", "Refund from a vendor")], ["CLIENT_BACK", l("Hoàn tiền khách hàng", "Refund to a client")], ["DIRECT", l("Khách hàng trả trực tiếp Vendor", "Client paid the vendor directly")], ["STAFF", l("Hoàn ứng nhân viên", "Staff reimbursement")], ["SALARY", l("Thanh toán lương nhân viên", "Employee pay")], ["ADVANCE", l("Tạm ứng nhân viên", "Staff advance")], ["SETTLE", l("Nhân viên hoàn trả tạm ứng", "Advance returned by an employee")], ["INTERNAL", l("Chuyển tiền nội bộ", "Internal transfer")], ["OTHER_IN", l("Thu khác", "Other income")], ["OTHER_OUT", l("Chi khác", "Other payment")]];
   const pickAccount = (x: Side, v: string) => { if (x === "OUT") setVendorId(v); else setClientId(v); setPicked({ ...picked, [x]: {} }); };
-  const staffOf = kind === "ADVANCE" ? staff : staff.filter((x) => x.id === employeeId || (kind === "SETTLE" ? x.open.some((a) => a.balance > 0) : x.weeks.length || x.open.some((a) => a.balance < 0)));
+  const staffOf = kind === "ADVANCE" ? staff : staff.filter((x) => x.id === employeeId || (kind === "SALARY" ? x.payroll.length : kind === "SETTLE" ? x.open.some((a) => a.balance > 0) : x.weeks.length || x.open.some((a) => a.balance < 0)));
   const radio = (name: string, on: boolean, set: () => void, title: React.ReactNode, hint?: React.ReactNode) => <label className="flex items-start gap-3"><input type="radio" name={name} className="mt-1 h-4 w-4 shrink-0" checked={on} onChange={set} /><span className="min-w-0"><span className="font-medium">{title}</span>{hint && <span className="block text-xs text-slate-500">{hint}</span>}</span></label>;
   const short = (x: Side) => (x === "OUT" ? l("công nợ vendor", "what is owed to the vendor") : l("công nợ khách hàng", "what the client owes"));
   const advanceNote = (x: Side) => above(x) > 0 && account(x).id && <p className="notice">{l(`${cash(above(x), cur)} vượt ${short(x)} nên được ghi là trả trước, dùng cho các Ref sau.`, `${cash(above(x), cur)} is above ${short(x)}, so it is kept as an advance for later Refs.`)}</p>;
 
   return (
     <form className="min-w-0 space-y-5" onSubmit={(e) => { e.preventDefault(); run(() => confirmReport(id, decision())); }}>
-      <label className="block"><span className="label">{l("Loại giao dịch", "Type of transaction")}</span><select className="input" value={kind} onChange={(e) => { setKind(e.target.value as Kind); setAdvanceId(""); setExpenseIds([]); setError(""); }}>{kinds.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
+      <label className="block"><span className="label">{l("Loại giao dịch", "Type of transaction")}</span><select className="input" value={kind} onChange={(e) => { setKind(e.target.value as Kind); setAdvanceId(""); setExpenseIds([]); setRefund({ accountId: "", source: "" }); setError(""); }}>{kinds.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
       {kind !== "DIRECT" && (accounts.some((a) => a.currency === cur) ? <AccountSelect vi={vi} accounts={accounts} cur={cur} value={accountId} label={kind === "INTERNAL" ? l("Từ tài khoản", "From account") : undefined} onChange={setAccountId} /> : <p className="muted">{l(`Chưa có tài khoản ${cur} của công ty. Thêm ở mục Đối soát ngân hàng để ghi nhận tài khoản giao dịch.`, `No company ${cur} account yet. Add one under Bank matching to record which account was used.`)}</p>)}
       {kind === "INTERNAL" && <AccountSelect vi={vi} accounts={accounts} cur={cur} value={toAccountId} label={l("Đến tài khoản", "To account")} onChange={setToAccountId} />}
       {sides.map((x) => <label key={x} className="block"><span className="label">{x === "OUT" ? "Vendor" : l("Khách hàng", "Client")}</span><select className="input" value={x === "OUT" ? vendorId : clientId} onChange={(e) => pickAccount(x, e.target.value)}><option value="">{l("Chọn…", "Choose…")}</option>{(x === "OUT" ? vendors : clients).map((y) => <option key={y.id} value={y.id}>{y.text}</option>)}</select></label>)}
-      {["STAFF", "ADVANCE", "SETTLE"].includes(kind) && <label className="block"><span className="label">{l("Nhân viên", "Employee")}</span><select className="input" value={employeeId} onChange={(e) => { setEmployeeId(e.target.value); setExpenseIds([]); setAdvanceId(""); }}><option value="">{l("Chọn…", "Choose…")}</option>{staffOf.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>}
+      {["STAFF", "SALARY", "ADVANCE", "SETTLE"].includes(kind) && <label className="block"><span className="label">{l("Nhân viên", "Employee")}</span><select className="input" value={employeeId} onChange={(e) => { setEmployeeId(e.target.value); setExpenseIds([]); setAdvanceId(""); setMonth(""); setExpensePart(null); }}><option value="">{l("Chọn…", "Choose…")}</option>{staffOf.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>}
 
       <details open={!slip.amount || !slip.date} className="rounded-xl border border-slate-200 p-4 dark:border-slate-700">
         <summary className="cursor-pointer"><span className="font-medium">{l("Thông tin đã kiểm tra", "Checked details")}</span><span className="mt-1 block text-lg font-bold tabular-nums">{amount ? cash(amount, cur) : l("Chưa có số tiền", "No amount yet")}</span><span className="muted">{[fmtDate(s.date) || l("chưa có ngày", "no date"), s.time, s.bankRef && "#" + s.bankRef].filter(Boolean).join(" · ")} · <span className="link">{l("sửa", "edit")}</span></span></summary>
@@ -151,6 +167,9 @@ export function ReviewForm({ vi, id, start, slip, vendors, clients, staff, accou
         </fieldset>
       ))}
 
+      {back && <RefundFields vi={vi} side={back} parties={refunds[back]} cur={cur} value={refund} onChange={setRefund} />}
+      {credit && amount > credit.max && <p className="error">{l(`Khoản này chỉ hoàn được tối đa ${cash(credit.max, cur)}.`, `At most ${cash(credit.max, cur)} can be refunded from this.`)}</p>}
+
       {kind === "STAFF" && person && (
         <div className="space-y-3 border-t border-slate-200 pt-5 dark:border-slate-700">
           <h2 className="section-title">{l("Chi phí được hoàn", "What it repays")}</h2>
@@ -168,6 +187,23 @@ export function ReviewForm({ vi, id, start, slip, vendors, clients, staff, accou
           {over.map((a) => <div key={a.id}>{radio("over", advanceId === a.id, () => { setAdvanceId(a.id); setExpenseIds([]); }, <>{l("Chi vượt tạm ứng", "Spent above the advance")} {a.ref} · {cash(-a.balance, "VND")}</>, a.pending ? l("Còn chi phí chờ duyệt", "Expenses still pending approval") : a.purpose)}</div>)}
           {!advanceId && person.weeks.length > 0 && <div className="row border-t border-slate-200 pt-2 dark:border-slate-700"><span>{l("Đã chọn", "Chosen")}</span><b className={`tabular-nums ${repaid === amount ? "" : "text-orange-600 dark:text-orange-400"}`}>{cash(repaid, "VND")} / {cash(amount, cur)}</b></div>}
           <p className="muted">{l("Số đã chọn phải bằng số tiền giao dịch. Hoàn ứng không tạo thêm chi phí.", "What is chosen must equal the transaction. Repaying doesn't add another expense.")}</p>
+        </div>
+      )}
+      {kind === "SALARY" && person && (
+        <div className="space-y-3 border-t border-slate-200 pt-5 dark:border-slate-700">
+          <h2 className="section-title">{l("Phân bổ thanh toán", "What it pays")}</h2>
+          {!pay ? <p className="muted">{l("Nhân viên này chưa có trong kỳ lương nào gần đây. Thêm ở Bảng lương → Thiết lập kỳ lương.", "This employee isn't on a recent payroll. Add them under Payroll → Payroll settings.")}</p> : (
+            <>
+              <Field label={l("Kỳ lương", "Payroll month")}><select className="input" value={pay.month} onChange={(e) => { setMonth(e.target.value); setExpensePart(null); }}>{person.payroll.map((p) => <option key={p.month} value={p.month}>{p.name} · {l("còn", "left")} {cash(p.left, "VND")}</option>)}</select></Field>
+              <Field label={l("CTP & chi phí", "CTP & expenses")}><input className="input text-right tabular-nums" inputMode="numeric" placeholder="0" disabled={pay.expenseLeft <= 0} value={writeAmount(toExpenses, "VND")} onChange={(e) => setExpensePart(Math.min(readAmount(e.target.value, "VND"), pay.expenseLeft, amount))} /></Field>
+              <dl className="space-y-2 rounded-xl bg-slate-50 p-4 dark:bg-slate-950">
+                <div className="row"><dt>{l("Lương & thưởng", "Salary & bonus")}</dt><dd className="tabular-nums">{cash(toSalary, "VND")}</dd></div>
+                <div className="row"><dt>{l("CTP & chi phí", "CTP & expenses")}</dt><dd className="tabular-nums">{cash(toExpenses, "VND")}</dd></div>
+                <div className="row border-t border-slate-200 pt-2 font-semibold dark:border-slate-700"><dt>{l("Số dư sau", "Balance after")}</dt><dd className={`tabular-nums ${pay.left - amount < 0 ? "text-red-600 dark:text-red-400" : ""}`}>{cash(pay.left - amount, "VND")}</dd></div>
+              </dl>
+              {toSalary > 0 && !pay.listed && <p className="error">{l("Chưa nhập lương của nhân viên này trong kỳ.", "No salary has been entered for this employee this month.")}</p>}
+            </>
+          )}
         </div>
       )}
       {kind === "ADVANCE" && person && (

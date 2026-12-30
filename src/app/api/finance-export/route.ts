@@ -89,7 +89,7 @@ export async function GET(req: Request) {
         const c = r.charge,
           first = r.parts[0],
           who = c ? seen.get(c.key) : { at: first.at && dayOf(new Date(first.at)), by: first.by };
-        return [fmtDate(r.date), kind(r.type), c ? (c.entry ? "" : c.sub ? c.title : "") : (slips?.get(r.batch) ?? ""), c ? c.ref : [...new Set(r.parts.map((x) => x.ref).filter(Boolean))].join(", "), c ? c.sub || c.title : [first.method, first.reference, first.note].filter(Boolean).join(" · "), c ? r.amount : "", c ? "" : -r.amount, r.balance, who?.at ? fmtDate(who.at) : "", who?.by ?? ""];
+        return [fmtDate(r.date), r.type === "PAYMENT" && r.amount > 0 ? ENTRY.REFUND[vi ? 0 : 1] : kind(r.type), c ? (c.entry ? "" : c.sub ? c.title : "") : (slips?.get(r.batch) ?? ""), c ? c.ref : [...new Set(r.parts.map((x) => x.ref).filter(Boolean))].join(", "), c ? c.sub || c.title : [first.method, first.reference, first.note].filter(Boolean).join(" · "), c ? r.amount : "", c ? "" : -r.amount, r.balance, who?.at ? fmtDate(who.at) : "", who?.by ?? ""];
       }),
       [l("Số dư cuối kỳ", "Closing balance"), "", "", "", "", led.charged + led.adjusted, led.paid, led.closing, "", ""],
     ];

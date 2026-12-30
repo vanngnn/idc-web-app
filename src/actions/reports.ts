@@ -11,6 +11,7 @@ import { fmtDate, todayIso } from "@/lib/format";
 import { getT } from "@/lib/i18n-server";
 import { weekFrom, weekFull, weekName } from "@/lib/weekReport";
 import { loadReportWeeks, reportWeek, thisWeek } from "@/lib/weekReportServer";
+import { leftOn, paidParts } from "@/lib/payrollBooks";
 import { decideExpense } from "./finance";
 
 type Result = { ok?: boolean; error?: string };
@@ -62,10 +63,10 @@ export async function payReport(p: { who: string; week: string; total: number; p
   const week = weekFrom(p.week);
   if (!week) return { error: l("Tuần không hợp lệ", "Invalid week") };
   if (!/^\d{4}-\d\d-\d\d$/.test(p.paidOn) || Number.isNaN(Date.parse(p.paidOn)) || p.paidOn > todayIso()) return { error: l("Chọn ngày thanh toán, không sau hôm nay", "Choose the payment date, not after today") };
-  const weeks = await loadReportWeeks();
+  const [weeks, parts] = [await loadReportWeeks(), await paidParts()];
   const out = await db.transaction(async (): Promise<Result> => {
     const due = (await db.select().from(t.expenses).where(and(eq(t.expenses.employeeId, String(p.who)), eq(t.expenses.paidBy, "EMPLOYEE"), eq(t.expenses.status, "APPROVED"), isNull(t.expenses.reimbursementId)))).filter((e) => reportWeek(e, weeks) === week.key);
-    const total = due.reduce((n, e) => n + e.amountVnd, 0);
+    const total = due.reduce((n, e) => n + leftOn(e, parts), 0);
     if (!due.length) return { error: l("Báo cáo này không còn khoản nào cần hoàn ứng", "Nothing left to reimburse in this report") };
     if (total !== p.total) return { error: l("Số tiền vừa thay đổi. Tải lại trang rồi ghi nhận lại.", "The amount has just changed. Reload the page and record it again.") };
     const ref = await nextFinanceRef("RMB");

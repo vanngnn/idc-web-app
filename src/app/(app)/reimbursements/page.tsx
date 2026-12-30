@@ -4,6 +4,7 @@ import { db, t } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { getLang } from "@/lib/i18n-server";
 import { canApproveFinance } from "@/lib/financeServer";
+import { leftOn, paidParts } from "@/lib/payrollBooks";
 import { vnd } from "@/lib/finance";
 import { fmtDate } from "@/lib/format";
 import { ReimburseForm } from "./ReimburseForm";
@@ -15,6 +16,7 @@ export default async function Reimbursements() {
   if (!canApproveFinance(u)) redirect("/my-expenses");
   const vi = (await getLang()) === "vi";
   const users = new Map((await db.select({ id: t.users.id, n: t.users.fullName }).from(t.users)).map((x) => [x.id, x.n]));
+  const parts = await paidParts();
   const open = (await db
       .select()
       .from(t.expenses))
@@ -26,8 +28,8 @@ export default async function Reimbursements() {
         id,
         name: users.get(id) ?? "—",
         count: mine.length,
-        amount: mine.reduce((s, e) => s + e.amountVnd, 0),
-        refs: mine.map((e) => ({ id: e.id, ref: e.ref, title: e.title, amount: e.amountVnd })),
+        amount: mine.reduce((s, e) => s + leftOn(e, parts), 0),
+        refs: mine.map((e) => ({ id: e.id, ref: e.ref, title: e.title, amount: leftOn(e, parts) })),
       };
     })
     .sort((a, b) => b.amount - a.amount);

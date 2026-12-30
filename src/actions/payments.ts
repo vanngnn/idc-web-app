@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { db, t, first } from "@/db";
-import { cash, tidy, type Cur, type Side } from "@/lib/accounts";
+import { cash, stillFree, tidy, type Cur, type Side } from "@/lib/accounts";
 import { loadPayables, loadReceivables, purchaseCost } from "@/lib/accountsServer";
 import { audit } from "@/lib/audit";
 import { requireUser } from "@/lib/auth";
@@ -14,6 +14,8 @@ import { getT } from "@/lib/i18n-server";
 import { loadPayments, paidOn, type Payment } from "@/lib/paymentsServer";
 import { Refused, post } from "@/lib/postPayment";
 import { loadReports } from "@/lib/reportsMoney";
+import { postRefund } from "@/lib/postRefund";
+import { discountEntry } from "@/lib/refunds";
 import { portfolio } from "@/lib/portfolio";
 import { syncSupplierPaid } from "@/lib/supplierPaid";
 import { ENTRY } from "@/lib/vendorLedger";
@@ -79,6 +81,25 @@ export async function savePayment(side: Side, accountId: string, currency: Cur, 
   });
 }
 
+/** Money a vendor gives back, or that is given back to a client. */
+export async function saveRefund(side: Side, x: { accountId: string; currency: Cur; amount: number; source: string }, form: PaymentForm, docs?: FormData): Promise<Result> {
+  if (!canApproveFinance(await requireUser())) return { error: "Permission denied" };
+  const files = await storeFiles(docs);
+  if (typeof files === "string") return { error: files };
+  return run(async (u, l, vi) => {
+    const d = details(form, l),
+      currency: Cur = side === "IN" && x?.currency === "USD" ? "USD" : "VND",
+      through = d.method === "BANK" ? await ownAccount(form.accountId, currency, l) : null,
+      batch = crypto.randomUUID(),
+      done = await postRefund(u, l, vi, { side: side === "IN" ? "IN" : "OUT", accountId: text(x?.accountId, 200), currency, amount: Number(x?.amount), source: text(x?.source, 80), d, batch });
+    const ref = await numberPayment(batch, d.date, "HT");
+    if (through) await saveDetails(batch, { accountId: through });
+    if (files.length) await db.insert(t.ledgerFiles).values(files.map((f) => ({ ...f, owner: batch, uploadedById: u.id })));
+    await audit(u.id, "payment.refund", "Payment", [ref, done.party, d.date, done.text].filter(Boolean).join("; "), batch);
+    return batch;
+  });
+}
+
 /** Money that moved for another reason than a client's or supplier's debt; INTERNAL is between two of the company's accounts. */
 export async function saveOther(kind: Side | "INTERNAL", currency: Cur, amount: number, what: string, form: PaymentForm & { toAccountId?: string }): Promise<Result> {
   return run(async (u, l) => {
@@ -111,6 +132,8 @@ export async function allocateAdvance(paymentId: string, rows: { key: string; am
       a = accounts.find((x) => x.id === p.targetId && x.currency === p.currency),
       used = (Array.isArray(rows) ? rows : []).filter((r) => Number(r.amount));
     if (!a || !used.length || used.length > 300 || new Set(used.map((r) => r.key)).size !== used.length) throw new Refused(l("Chọn Ref và nhập số tiền", "Choose a Ref and enter an amount"));
+    const own = a.paid.find((x) => x.id === p.id);
+    if (!own || tidy(used.reduce((n, r) => n + Number(r.amount), 0), p.currency) > stillFree(a, own)) throw new Refused(l(`Chỉ còn ${cash(own ? stillFree(a, own) : 0, p.currency)} chưa phân bổ`, `Only ${cash(own ? stillFree(a, own) : 0, p.currency)} is left to allocate`));
     let rest = p.amount;
     const done: string[] = [];
     for (const r of used) {
@@ -145,6 +168,8 @@ export async function removeBatch(batch: string): Promise<Result> {
     if (!rows.length) throw new Refused(l("Khoản này đã được xóa", "This payment is already gone"));
     await db.update(t.payments).set({ deletedAt: new Date() }).where(and(eq(t.payments.batch, rows[0].batch), isNull(t.payments.deletedAt)));
     for (const p of rows) if (p.targetType === "exp" && p.targetId) await syncSupplierPaid(p.targetId);
+    // a refund for a lower price made its own ledger entry
+    if (rows.some((p) => p.targetId === discountEntry(p.batch))) await db.update(t.vendorEntries).set({ deletedAt: new Date() }).where(eq(t.vendorEntries.id, discountEntry(rows[0].batch)));
     if (await loadBooks()) await db.delete(t.transactionDetails).where(eq(t.transactionDetails.key, rows[0].batch));
     if (reported?.some((r) => r.batch === rows[0].batch)) await db.update(t.moneyReports).set({ status: "PENDING", batch: null, kind: null, reviewNote: null }).where(eq(t.moneyReports.batch, rows[0].batch));
     await audit(u.id, "payment.delete", "Payment", `${rows[0].party}; ${rows[0].date}; ${cash(rows.filter((p) => p.direction === rows[0].direction).reduce((n, p) => n + p.amount, 0), rows[0].currency)}`, rows[0].batch);

@@ -70,7 +70,7 @@ export default async function Transactions({ searchParams }: { searchParams: Pro
   let queue: QueueRow[] = [];
   if (tab === "pending" && reports) {
     const twins = await twinFinder(reports, data.moves, (id) => name.get(id) ?? "—", vi);
-    queue = reports.map((r) => {
+    queue = reports.filter((r) => can || r.kind !== "SALARY" || r.submittedById === u.id).map((r) => {
       const s = slipOf(r);
       return { id: r.id, sent: fmtStamp(r.createdAt), who: name.get(r.submittedById) ?? "—", what: [/\b(indochina|idc)\b/i.test(s.payee) || !s.payee ? s.payer || s.payee : s.payee, s.content || r.note].filter(Boolean).join(" · "), refs: r.refText ?? "", amount: s.amount, currency: s.currency, status: r.status === "PENDING" && !r.notDuplicate && twins(r).length ? "TWIN" : r.status, reply: r.status === "CONFIRMED" ? "" : (r.reviewNote ?? "") };
     });

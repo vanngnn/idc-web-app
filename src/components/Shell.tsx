@@ -67,12 +67,16 @@ const icons: Record<string, LucideIcon> = {
   allocation: UserRoundCheck,
   workload: ChartBar,
   employees: Contact,
+  payroll: Wallet,
   receivable: ArrowDownLeft,
   payable: ArrowUpRight,
   "payable/staff": Users,
   "payable/vendors": Truck,
   expenses: ReceiptText,
   transactions: ArrowLeftRight,
+  "transactions/staff": Users,
+  "transactions/vendors": Truck,
+  "transactions/clients": Building2,
   profitability: ChartPie,
   "my-expenses": UserRound,
   reimbursements: HandCoins,
@@ -186,6 +190,26 @@ export function Shell({
       </div>
     </details>
   );
+  /** "Giao dịch": the ledger itself, and opens into employees, vendors and clients. */
+  const inside = path === "/transactions" || path.startsWith("/transactions/"),
+    ledger = (
+    <details key="transactions" open={inside || undefined} className="group/sub">
+      <summary className={`flex cursor-pointer list-none items-center rounded-md text-[13px] leading-4 text-slate-200 hover:bg-white/10 [&::-webkit-details-marker]:hidden ${inside ? "bg-white/10 font-semibold text-white" : ""}`}>
+        <Link prefetch={false} href="/transactions" onClick={() => setMobile(false)} aria-current={path === "/transactions" ? "page" : undefined} className="flex min-w-0 flex-1 items-center gap-2 rounded-md py-[7px] pl-2">
+          <ArrowLeftRight size={15} strokeWidth={1.6} aria-hidden />
+          {title("transactions")}
+          <Pending />
+          {reports > 0 && <span className="ml-auto rounded-full bg-amber-500/20 px-2 font-normal text-amber-400">{reports}</span>}
+        </Link>
+        <span className="px-2 py-[7px]"><ChevronDown size={14} aria-hidden className="transition-transform group-open/sub:rotate-0 -rotate-90" /></span>
+      </summary>
+      <div className="my-1 ml-4 space-y-0.5 border-l border-white/20 pl-2">
+        {link("transactions/staff")}
+        {link("transactions/vendors")}
+        {link("transactions/clients")}
+      </div>
+    </details>
+  );
   const group = (name: string, keys: string[]) => (
     <details
       key={name}
@@ -196,7 +220,7 @@ export function Shell({
         {title(name)}
         <ChevronDown size={13} />
       </summary>
-      {keys.map((k) => (k === "payable" ? payable : link(k, k === "agy" ? "AGY" : undefined)))}
+      {keys.map((k) => (k === "payable" ? payable : k === "transactions" && finance ? ledger : link(k, k === "agy" ? "AGY" : undefined)))}
     </details>
   );
   return (
@@ -269,7 +293,7 @@ export function Shell({
               "inventory/materials",
             ])}
           {group("taskGroup", ["tasks"])}
-          {group("team", ["workload", "employees"])}
+          {group("team", ["workload", "employees", ...(approver ? ["payroll"] : [])])}
           {finance && group("accounts", ["receivable", "payable", "expenses", "transactions", "profitability"])}
           {finance && <hr className="mt-3 border-white/15" />}
           {group("staffExpenses", [

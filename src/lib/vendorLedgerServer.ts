@@ -29,8 +29,8 @@ export async function checkLedger() {
 export const loadSlips = () => tolerant(async () => new Map((await db.select().from(t.paymentSlips)).map((x) => [x.batch, x.ref])));
 export const loadLedgerFiles = async (owner: string) => (await tolerant(() => db.select().from(t.ledgerFiles).where(eq(t.ledgerFiles.owner, owner)))) ?? [];
 
-/** Numbers a payment to a vendor (PAY) from a client (REM), by a client straight to a vendor (DIR), other money in (THU) and out (CHI), and transfers between own accounts (NB). Call `checkLedger` before starting the transaction. */
-export async function numberPayment(batch: string, date: string, kind: "PAY" | "REM" | "DIR" | "THU" | "CHI" | "NB" = "PAY") {
+/** Numbers a payment to a vendor (PAY) from a client (REM), by a client straight to a vendor (DIR), other money in (THU) and out (CHI), transfers between own accounts (NB), payroll (BL) and refunds either way (HT). Call `checkLedger` before starting the transaction. */
+export async function numberPayment(batch: string, date: string, kind: "PAY" | "REM" | "DIR" | "THU" | "CHI" | "NB" | "BL" | "HT" = "PAY") {
   const prefix = `${kind}${date.slice(2, 4)}-`;
   const used = await tolerant(() => db.select({ ref: t.paymentSlips.ref }).from(t.paymentSlips).where(like(t.paymentSlips.ref, prefix + "%")));
   if (!used) return "";
@@ -40,9 +40,9 @@ export async function numberPayment(batch: string, date: string, kind: "PAY" | "
 }
 
 export type StoredFile = { fileName: string; mime: string; size: number; sha256: string };
-/** Puts the attached files in storage. A string is the reason they were refused. */
 /** Files of everything, for finding the same one twice. */
 export const loadAllLedgerFiles = async () => (await tolerant(() => db.select().from(t.ledgerFiles))) ?? [];
+/** Puts the attached files in storage. A string is the reason they were refused. */
 export async function storeFiles(fd: FormData | undefined): Promise<StoredFile[] | string> {
   const out: StoredFile[] = [];
   for (const f of fd?.getAll("files") ?? []) {

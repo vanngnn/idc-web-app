@@ -1,5 +1,6 @@
 "use server";
 
+import { leftOn, paidParts } from "@/lib/payrollBooks";
 import { revalidatePath } from "next/cache";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { storeJobFile, storeReceipt } from "@/lib/storage";
@@ -55,7 +56,7 @@ export async function saveExpense(_p: SaveResult | undefined, fd: FormData): Pro
     const mine = old.createdById === u.id || old.employeeId === u.id;
     const editable =
       (mine && (old.status === "DRAFT" || old.status === "RETURNED")) ||
-      (accountant && old.status !== "REJECTED" && !old.reimbursementId);
+      (accountant && old.status !== "REJECTED" && !old.reimbursementId && !(await paidParts()).has(old.id));
     if (!editable) return { error: l("Không thể sửa chi phí này", "This expense can't be edited") };
     if (old.status === "APPROVED" && !f("changeReason"))
       return { error: l("Nhập lý do khi sửa chi phí đã duyệt", "Give a reason for changing an approved expense") };
@@ -261,6 +262,7 @@ export async function payReimbursements(_p: { ok?: boolean; error?: string; mess
   if (!employees.length) return { error: vi ? "Chọn ít nhất một nhân viên" : "Select at least one employee" };
 
   const batch = employees.length > 1 ? `B${Date.now().toString(36).toUpperCase()}` : null;
+  const parts = await paidParts();
   let total = 0,
     count = 0;
   await db.transaction(async () => {
@@ -270,7 +272,7 @@ export async function payReimbursements(_p: { ok?: boolean; error?: string; mess
                   .from(t.expenses)
                   .where(and(eq(t.expenses.employeeId, emp), eq(t.expenses.paidBy, "EMPLOYEE"), eq(t.expenses.status, "APPROVED"), isNull(t.expenses.reimbursementId))));
           if (!due.length) continue;
-          const amount = due.reduce((s, x) => s + x.amountVnd, 0);
+          const amount = due.reduce((s, x) => s + leftOn(x, parts), 0);
           const ref = (await nextFinanceRef("RMB"));
           const r = (await one(db
                   .insert(t.reimbursements)

@@ -794,7 +794,7 @@ export const moneyReports = pgTable(
     note: text("note"),
     status: text("status").$type<"PENDING" | "MORE" | "CONFIRMED" | "REJECTED" | "DUPLICATE">().notNull().default("PENDING"),
     /** what accounting decided it was */
-    kind: text("kind").$type<"VENDOR" | "CLIENT" | "STAFF" | "ADVANCE" | "SETTLE" | "DIRECT" | "INTERNAL" | "OTHER_IN" | "OTHER_OUT">(),
+    kind: text("kind").$type<"VENDOR" | "CLIENT" | "STAFF" | "SALARY" | "ADVANCE" | "SETTLE" | "DIRECT" | "INTERNAL" | "OTHER_IN" | "OTHER_OUT" | "VENDOR_BACK" | "CLIENT_BACK">(),
     /** for the sender when more is needed or it was refused; accounting's own note once confirmed */
     reviewNote: text("review_note"),
     /** JSON: Checked in lib/reportStatus, the figures as accounting corrected them */
@@ -836,3 +836,69 @@ export const stockCosts = pgTable("stock_costs", {
   updatedById: text("updated_by_id").references(() => users.id, { onDelete: "set null" }),
   createdAt: createdAt(),
 });
+
+// ───────────────────────── Payroll (Bảng lương) ─────────────────────────
+
+/** Settings of a month's payroll. A month without a row uses the usual weeks and dates. */
+export const payrollPeriods = pgTable("payroll_periods", {
+  month: text("month").primaryKey(), // YYYY-MM
+  /** JSON: report weeks whose expenses are settled with this month, ["2026-W49", …] */
+  weeks: text("weeks").notNull(),
+  /** JSON: planned transfer dates, YYYY-MM-DD */
+  payDates: text("pay_dates").notNull(),
+  /** salaries and weeks can't be changed once closed */
+  closedAt: ts("closed_at"),
+  closedById: text("closed_by_id").references(() => users.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+});
+
+/** Salary and bonus of someone on a month's payroll. Expenses are not kept here: they come from the weekly reports. */
+export const payrollLines = pgTable(
+  "payroll_lines",
+  {
+    key: text("key").primaryKey(), // month:employee
+    month: text("month").notNull(),
+    employeeId: text("employee_id").notNull().references(() => users.id),
+    salaryVnd: money("salary_vnd").notNull(),
+    bonusVnd: money("bonus_vnd").notNull().default(0),
+    updatedById: text("updated_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("payroll_line_month_idx").on(t.month)],
+);
+
+/**
+ * One transfer to an employee for a month: part salary, part expenses. Negative salary takes back what was paid too
+ * much, against expenses or in money the employee returns. Soft-deleted.
+ */
+export const payrollPayments = pgTable(
+  "payroll_payments",
+  {
+    id: id(),
+    month: text("month").notNull(),
+    employeeId: text("employee_id").notNull().references(() => users.id),
+    salaryVnd: money("salary_vnd").notNull(),
+    expenseVnd: money("expense_vnd").notNull(),
+    paidOn: text("paid_on").notNull(), // YYYY-MM-DD
+    method: text("method").$type<"BANK" | "CASH">().notNull(),
+    reference: text("reference"),
+    note: text("note"),
+    createdById: text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    deletedAt: ts("deleted_at"),
+  },
+  (t) => [index("payroll_payment_month_idx").on(t.month)],
+);
+
+/** Which expenses the expense part of a payroll payment repaid, and how much of each. */
+export const expensePayments = pgTable(
+  "expense_payments",
+  {
+    id: id(),
+    paymentId: text("payment_id").notNull().references(() => payrollPayments.id, { onDelete: "cascade" }),
+    expenseId: text("expense_id").notNull().references(() => expenses.id),
+    amountVnd: money("amount_vnd").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("expense_payment_expense_idx").on(t.expenseId)],
+);

@@ -1,3 +1,4 @@
+import { paidParts } from "@/lib/payrollBooks";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { getLang } from "@/lib/i18n-server";
@@ -15,6 +16,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ i
   const { main, items } = found;
   const open = main.status === "DRAFT" || main.status === "RETURNED";
   const mine = main.createdById === u.id || main.employeeId === u.id;
-  if (!((mine && open) || (canApproveFinance(u) && !["DRAFT", "REJECTED"].includes(main.status) && !main.reimbursementId))) notFound();
+  if (!((mine && open) || (canApproveFinance(u) && !["DRAFT", "REJECTED"].includes(main.status) && !main.reimbursementId && !(await paidParts()).has(main.id)))) notFound();
   return <SheetForm key={id} lang={await getLang()} data={await sheetFormData(u, main.employeeId ?? u.id, items.map((x) => x.jobId))} edit={items} />;
 }

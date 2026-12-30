@@ -11,8 +11,11 @@ import { advanceBalance, canApproveFinance, nextFinanceRef } from "@/lib/finance
 import { todayIso } from "@/lib/format";
 import { getLang } from "@/lib/i18n-server";
 import { loadMoves } from "@/lib/moves";
+import { checkPayroll, leftOn, paidParts } from "@/lib/payrollBooks";
+import { postPayroll } from "@/lib/payrollServer";
 import { loadPayments } from "@/lib/paymentsServer";
 import { Refused, post, type Part } from "@/lib/postPayment";
+import { postRefund } from "@/lib/postRefund";
 import { reportRefs } from "@/lib/reportRefs";
 import type { Slip } from "@/lib/reportStatus";
 import { loadReports, type MoneyReport } from "@/lib/reportsMoney";
@@ -99,6 +102,7 @@ async function review(id: string, fn: (x: Ready) => Promise<void>, before?: (x: 
   if ((await loadPayments()) === null) return { error: l("Chưa bật phần thanh toán trên cơ sở dữ liệu này", "Payments aren't set up in this database yet") };
   await checkLedger();
   await checkBooks();
+  await checkPayroll();
   const x = { u, l, vi, r, reports };
   const no = await before?.(x);
   if (no) {
@@ -175,13 +179,19 @@ export type Decision = {
   expenseIds: string[];
   /** the advance paid out, returned, or overspent; "" makes a new one */
   advanceId: string;
+  /** what a refund comes out of */
+  refund: { accountId: string; source: string };
+  /** payroll: the month, how much of the transfer repays expenses, and the balance the form showed */
+  month: string;
+  expensePart: number;
+  left: number;
   purpose: string;
   note: string;
 };
-const IN_ONLY: Kind[] = ["CLIENT", "SETTLE", "OTHER_IN"];
+const IN_ONLY: Kind[] = ["CLIENT", "SETTLE", "OTHER_IN", "VENDOR_BACK"];
 
 export async function confirmReport(id: string, x: Decision): Promise<Result> {
-  const kinds: Kind[] = ["VENDOR", "CLIENT", "STAFF", "ADVANCE", "SETTLE", "DIRECT", "INTERNAL", "OTHER_IN", "OTHER_OUT"];
+  const kinds: Kind[] = ["VENDOR", "CLIENT", "STAFF", "SALARY", "ADVANCE", "SETTLE", "DIRECT", "INTERNAL", "OTHER_IN", "OTHER_OUT", "VENDOR_BACK", "CLIENT_BACK"];
   let slip: Slip;
   return review(
     id,
@@ -189,7 +199,7 @@ export async function confirmReport(id: string, x: Decision): Promise<Result> {
       const { kind } = x,
         cur = slip.currency,
         incoming = IN_ONLY.includes(kind);
-      if (cur !== "VND" && !["CLIENT", "OTHER_IN", "OTHER_OUT", "INTERNAL"].includes(kind)) throw new Refused(l("Công nợ vendor và nhân viên chỉ tính bằng VND", "Vendors and employees are owed in VND only"));
+      if (cur !== "VND" && !["CLIENT", "CLIENT_BACK", "OTHER_IN", "OTHER_OUT", "INTERNAL"].includes(kind)) throw new Refused(l("Công nợ vendor và nhân viên chỉ tính bằng VND", "Vendors and employees are owed in VND only"));
       const note = text(x.note, 500) || null,
         batch = crypto.randomUUID();
       // paid straight to the vendor: no account of the company is involved
@@ -220,6 +230,9 @@ export async function confirmReport(id: string, x: Decision): Promise<Result> {
         const paid = await post(u, l, vi, { side: "OUT", accountId: x.vendorId, currency: "VND", d: { ...d, method: "DIRECT", account: client?.n || client?.name || null }, rows: sums(x.vendorRows), batch });
         await post(u, l, vi, { side: "IN", accountId: x.clientId, currency: "VND", d: { ...d, method: "DIRECT", account: vendor?.n || vendor?.name || paid.party }, rows: sums(x.clientRows), batch });
         await numberPayment(batch, slip.date, "DIR");
+      } else if (kind === "VENDOR_BACK" || kind === "CLIENT_BACK") {
+        await postRefund(u, l, vi, { side: kind === "CLIENT_BACK" ? "IN" : "OUT", accountId: text(x.refund?.accountId, 200), currency: cur, amount: slip.amount, source: text(x.refund?.source, 80), d, batch });
+        await numberPayment(batch, slip.date, "HT");
       } else if (kind === "STAFF") {
         const employeeId = await employee(),
           over = text(x.advanceId, 60);
@@ -237,11 +250,16 @@ export async function confirmReport(id: string, x: Decision): Promise<Result> {
           const ids = [...new Set(Array.isArray(x.expenseIds) ? x.expenseIds.map(String) : [])].slice(0, 300);
           const due = ids.length ? await db.select().from(t.expenses).where(and(inArray(t.expenses.id, ids), eq(t.expenses.employeeId, employeeId), eq(t.expenses.paidBy, "EMPLOYEE"), eq(t.expenses.status, "APPROVED"), isNull(t.expenses.reimbursementId))) : [];
           if (!due.length || due.length !== ids.length) throw new Refused(l("Chọn các chi phí được hoàn. Tải lại trang nếu danh sách đã đổi.", "Choose the expenses it repays. Reload the page if the list has changed."));
-          if (due.reduce((n, e) => n + e.amountVnd, 0) !== slip.amount) throw new Refused(l(`Tổng chi phí đã chọn phải bằng ${cash(slip.amount, "VND")}`, `The chosen expenses must add up to ${cash(slip.amount, "VND")}`));
+          const parts = await paidParts();
+          if (due.reduce((n, e) => n + leftOn(e, parts), 0) !== slip.amount) throw new Refused(l(`Tổng chi phí đã chọn phải bằng ${cash(slip.amount, "VND")}`, `The chosen expenses must add up to ${cash(slip.amount, "VND")}`));
           const row = await one(db.insert(t.reimbursements).values({ ref: await nextFinanceRef("RMB"), employeeId, amountVnd: slip.amount, paidOn: slip.date, method: "BANK", reference: slip.bankRef || null, note, createdById: u.id }).returning({ id: t.reimbursements.id }));
           await db.update(t.expenses).set({ reimbursementId: row.id }).where(inArray(t.expenses.id, ids));
           key = row.id;
         }
+      } else if (kind === "SALARY") {
+        const expense = Number(x.expensePart);
+        if (!(expense >= 0 && expense <= slip.amount)) throw new Refused(l("Kiểm tra lại phần phân bổ", "Check how it is split"));
+        key = await postPayroll(u, l, vi, { month: text(x.month, 7), employeeId: await employee(), salary: slip.amount - expense, expense, left: Number(x.left), date: slip.date, method: "BANK", reference: slip.bankRef, note: note || slip.content, accountId: account?.id ?? "" });
       } else if (kind === "ADVANCE") {
         const employeeId = await employee(),
           issue = { status: "ISSUED" as const, issuedOn: slip.date, issueMethod: "BANK", issueReference: slip.bankRef || null };
@@ -276,7 +294,7 @@ export async function confirmReport(id: string, x: Decision): Promise<Result> {
       if (await loadBooks()) await saveDetails(key, { accountId: account?.id ?? null, toAccountId: to?.id ?? null, time: slip.time || null });
       await db.update(t.moneyReports).set({ batch: key }).where(eq(t.moneyReports.id, id));
       await copyFiles("sub:" + id, key);
-      await audit(u.id, "money.confirm", "Payment", `${kind}; ${incoming ? slip.payer : slip.payee}; ${slip.date}; ${cash(slip.amount, cur)}`, key);
+      await audit(u.id, "money.confirm", "Payment", `${kind}; ${incoming ? slip.payer : slip.payee}; ${slip.date}${kind === "SALARY" ? "" : "; " + cash(slip.amount, cur)}`, key);
     },
     async (ready) => {
       const { l, r } = ready;

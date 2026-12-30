@@ -1,5 +1,6 @@
 "use client";
 
+import { removePayroll } from "@/actions/payroll";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { removeVendorEntry, removeBatch, saveVendorEntry } from "@/actions/payments";
@@ -20,7 +21,7 @@ export function EntryButton({ vi, account, jobs, today, opened }: { vi: boolean;
     OPENING: l("Số tiền IDC còn nợ vendor trước khi bắt đầu ghi trên hệ thống.", "What IDC already owed this vendor before using this system."),
     MORE: l("Tăng số tiền IDC còn nợ.", "Raises what IDC owes."),
     LESS: l("Giảm số tiền IDC còn nợ, ví dụ vendor giảm giá.", "Lowers what IDC owes, such as a discount."),
-    REFUND: l("Vendor trả lại tiền, trừ vào công nợ.", "Money the vendor gives back, taken off what IDC owes."),
+    REFUND: l("Vendor trừ tiền vào công nợ, dùng cho lần thanh toán sau. Nếu vendor chuyển tiền về IDC, ghi ở Giao dịch → Vendor.", "Taken off what IDC owes, for a later payment. If the vendor sends the money back, record it under Transactions → Vendors."),
   };
   const save = (fd: FormData) => {
     for (const f of files) fd.append("files", f);
@@ -67,16 +68,16 @@ export function EntryButton({ vi, account, jobs, today, opened }: { vi: boolean;
 }
 
 /** Takes back a payment or a ledger entry, then returns to the vendor. */
-export function RemoveLedger({ vi, kind, id, what, back }: { vi: boolean; kind: "payment" | "remittance" | "other" | "entry"; id: string; what: string; back: string }) {
+export function RemoveLedger({ vi, kind, id, what, back }: { vi: boolean; kind: "payment" | "remittance" | "other" | "entry" | "payroll"; id: string; what: string; back: string }) {
   const l = (a: string, b: string) => (vi ? a : b);
   const router = useRouter();
   const [error, setError] = useState(""),
     [pending, start] = useTransition();
-  const ask = kind === "remittance" ? l(`Xóa ${what}? Các Ref đã thu sẽ còn nợ lại.`, `Remove ${what}? The Refs it paid will be owed again.`) : kind === "payment" ? l(`Xóa ${what}? Các khoản đã trả sẽ còn nợ lại.`, `Remove ${what}? What it paid will be owed again.`) : l(`Xóa ${what}?`, `Remove ${what}?`);
+  const ask = kind === "remittance" ? l(`Xóa ${what}? Các Ref đã thu sẽ còn nợ lại.`, `Remove ${what}? The Refs it paid will be owed again.`) : kind === "payment" ? l(`Xóa ${what}? Các khoản đã trả sẽ còn nợ lại.`, `Remove ${what}? What it paid will be owed again.`) : kind === "payroll" ? l(`Xóa ${what}? Lương và chi phí đã trả trong khoản này sẽ còn nợ lại.`, `Remove ${what}? The salary and expenses it paid will be owed again.`) : l(`Xóa ${what}?`, `Remove ${what}?`);
   return (
     <span className="print:hidden">
       <button type="button" className="btn text-red-600 dark:text-red-400" disabled={pending} onClick={() => confirm(ask) && start(async () => {
-        const r = await (kind === "entry" ? removeVendorEntry(id) : removeBatch(id));
+        const r = await (kind === "entry" ? removeVendorEntry(id) : kind === "payroll" ? removePayroll(id) : removeBatch(id));
         if (r.error) return setError(r.error);
         router.push(back);
       })}>{pending ? l("Đang xóa…", "Removing…") : l("Xóa", "Remove")}</button>

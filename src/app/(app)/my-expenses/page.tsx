@@ -1,3 +1,4 @@
+import { leftOn, paidParts } from "@/lib/payrollBooks";
 import Link from "next/link";
 import { Paperclip } from "lucide-react";
 import { requireUser } from "@/lib/auth";
@@ -18,18 +19,19 @@ export default async function MyExpenses({ searchParams }: { searchParams: Promi
   const vi = lang === "vi";
   const l = (a: string, b: string) => (vi ? a : b);
   const tab = (await searchParams).tab ?? "all";
-  const [all, sheets, form] = await Promise.all([listExpenses(u, { mineOnly: true }), loadSheets(), expenseFormData(u, lang)]);
+  const [all, sheets, form, parts] = await Promise.all([listExpenses(u, { mineOnly: true }), loadSheets(), expenseFormData(u, lang), paidParts()]);
   // unfinished lines of the vendor table belong there
   const rows = all.filter((e) => !(e.status === "DRAFT" && e.paidBy === "SUPPLIER" && !e.amountVnd));
   const owed = (e: ExpenseRow) => e.paidBy === "EMPLOYEE" && e.employeeId === u.id;
   const unsent = (e: ExpenseRow) => e.status === "DRAFT" || e.status === "RETURNED";
   const paid = (e: ExpenseRow) => !!e.reimbursementId;
   const sum = (f: (e: ExpenseRow) => boolean) => rows.filter(f).reduce((s, e) => s + e.amountVnd, 0);
+  const awaiting = rows.filter((e) => owed(e) && e.status === "APPROVED").reduce((n, e) => n + leftOn(e, parts), 0);
   const cards: [string, number][] = [
     [l("Chưa gửi", "Not sent"), sum(unsent)],
     [l("Chờ duyệt", "Pending approval"), sum((e) => e.status === "SUBMITTED")],
-    [l("Chờ hoàn ứng", "Awaiting reimbursement"), sum((e) => owed(e) && e.status === "APPROVED" && !paid(e))],
-    [l("Đã hoàn ứng", "Reimbursed"), sum((e) => owed(e) && paid(e))],
+    [l("Chờ hoàn ứng", "Awaiting reimbursement"), awaiting],
+    [l("Đã hoàn ứng", "Reimbursed"), sum((e) => owed(e) && e.status === "APPROVED") - awaiting],
   ];
   const tabs: [string, string, (e: ExpenseRow) => boolean][] = [
     ["all", l("Tất cả", "All"), () => true],

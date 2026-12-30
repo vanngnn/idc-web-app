@@ -3,9 +3,14 @@ import { plainText } from "./vendorCosts";
 
 export const MOVE_TYPE = {
   CLIENT: ["Khách hàng thanh toán", "Client payment"],
+  CLIENT_ADV: ["Khách hàng tạm ứng", "Client advance"],
+  CLIENT_BACK: ["Hoàn tiền khách hàng", "Refund to a client"],
   VENDOR: ["Thanh toán Vendor", "Vendor payment"],
+  VENDOR_ADV: ["Tạm ứng Vendor", "Vendor advance"],
+  VENDOR_BACK: ["Vendor hoàn tiền", "Refund from a vendor"],
   DIRECT: ["Khách hàng trả trực tiếp Vendor", "Client paid the vendor"],
   REIMB: ["Hoàn ứng nhân viên", "Staff reimbursement"],
+  SALARY: ["Thanh toán lương nhân viên", "Employee pay"],
   ADVANCE: ["Tạm ứng nhân viên", "Staff advance"],
   RETURN: ["Hoàn trả tạm ứng", "Advance returned"],
   TOPUP: ["Chi bù tạm ứng", "Advance topped up"],
@@ -54,6 +59,11 @@ export type Move = {
   matched: boolean;
   /** entered on the finance pages, so it can be deleted */
   removable: boolean;
+  /** more to search for: vessels, codes, full names */
+  also: string;
+  /** short text for the Ref column, and where it leads */
+  mark: string;
+  markHref: string;
   /** the client's or vendor's payment behind it */
   side?: "IN" | "OUT";
   /** the reimbursement, advance or expense behind it */
@@ -74,7 +84,7 @@ export function filterMoves(rows: Move[], f: MoveFilter) {
       (!ref || m.refs.some((r) => plainText(r).includes(ref))) &&
       (!f.service || m.services.includes(f.service)) &&
       (!f.match || (m.bank && m.matched === (f.match === "yes"))) &&
-      words.every((w) => plainText([m.code, m.who, ...m.refs, m.detail, m.bankRef, String(m.amount), ...MOVE_TYPE[m.type]].join(" ")).includes(w)),
+      words.every((w) => plainText([m.code, m.who, ...m.refs, m.detail, m.also, m.bankRef, String(m.amount), ...MOVE_TYPE[m.type]].join(" ")).includes(w)),
   );
 }
 export const moveTotal = (rows: Move[], dir: MoveDir) => rows.reduce((n, m) => n + (m.dir === dir ? m.amount : 0), 0);

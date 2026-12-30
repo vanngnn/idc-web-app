@@ -11,7 +11,7 @@ import type { Lang } from "@/lib/i18n";
 import { ledgerRange, recordedBy, vendorAccount } from "@/lib/vendorAccountServer";
 import { writeFilter } from "@/lib/vendorCosts";
 import { loadVendorCosts } from "@/lib/vendorCostsServer";
-import { ledgerPeriod, shortRefs, vendorLedger } from "@/lib/vendorLedger";
+import { ENTRY, ledgerPeriod, shortRefs, vendorLedger } from "@/lib/vendorLedger";
 import { loadSlips } from "@/lib/vendorLedgerServer";
 import { billFormData } from "@/lib/vendorFormData";
 import { Cards } from "../finance/Cards";
@@ -136,7 +136,7 @@ export async function VendorAccount({ id, u, lang, sp }: { id: string; u: Curren
                 const c = r.charge,
                   who = c ? seen.get(c.key) : { at: r.parts[0].at && dayOf(new Date(r.parts[0].at)), by: r.parts[0].by },
                   noted = who?.at ? `${l("Ghi nhận", "Recorded")} ${fmtDate(who.at)}${who.by ? " · " + who.by : ""}` : "";
-                const name = c ? (c.entry ? `${c.title}: ${c.sub}` : c.sub || c.title) : `${r.parts.every((x) => x.advance !== undefined) ? l("Thanh toán trước", "Payment in advance") : r.parts.every((x) => x.free) ? l("Thanh toán công nợ tổng", "Payment on the total") : l("Thanh toán", "Payment")} ${slips?.get(r.batch) ?? ""}`,
+                const name = c ? (c.entry ? `${c.title}: ${c.sub}` : c.sub || c.title) : `${r.amount > 0 ? ENTRY.REFUND[vi ? 0 : 1] : r.parts.every((x) => x.advance !== undefined) ? l("Thanh toán trước", "Payment in advance") : r.parts.every((x) => x.free) ? l("Thanh toán công nợ tổng", "Payment on the total") : l("Thanh toán", "Payment")} ${slips?.get(r.batch) ?? ""}`,
                   to = c ? "/payable/bill/" + encodeURIComponent(c.key) : r.batch ? "/transactions/detail/" + r.batch : "";
                 return (
                   <tr key={r.key}>

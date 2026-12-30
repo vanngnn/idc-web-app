@@ -80,6 +80,8 @@ export type ReportLine = {
   owed: boolean;
   paidBy: string;
   reimbursed: boolean;
+  /** repaid so far, also in part */
+  repaid: number;
   files: number;
 };
 export const isUnsent = (x: ReportLine) => x.status === "DRAFT" || x.status === "RETURNED";
@@ -100,7 +102,7 @@ export function summary(lines: ReportLine[], mine = false) {
   const counted = lines.filter((x) => x.status === "SUBMITTED" || x.status === "APPROVED" || (mine && isUnsent(x))),
     sum = (f: (x: ReportLine) => boolean) => counted.filter(f).reduce((n, x) => n + x.amount, 0);
   const approved = sum((x) => x.owed && x.status === "APPROVED"),
-    paid = sum((x) => x.owed && x.reimbursed);
+    paid = counted.reduce((n, x) => n + (x.owed ? x.repaid : 0), 0);
   const has = (s: string) => lines.some((x) => x.status === s);
   const state: ReportState = !lines.length ? "NONE" : mine && lines.some(isUnsent) ? "UNSENT" : has("SUBMITTED") ? "SUBMITTED" : has("RETURNED") ? "RETURNED" : !has("APPROVED") ? "REJECTED" : paid > 0 && paid === approved ? "PAID" : "APPROVED";
   const ctp = counted.reduce((n, x) => n + columnsOf(x.section).reduce((m, c, i) => m + (c.key === "ctp" ? x.cells[i] : 0), 0), 0);

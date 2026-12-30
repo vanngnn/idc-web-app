@@ -1,6 +1,7 @@
 "use server";
 
 import crypto from "node:crypto";
+import { paidParts } from "@/lib/payrollBooks";
 import { revalidatePath } from "next/cache";
 import { and, eq, inArray } from "drizzle-orm";
 import { db, t, first, one } from "@/db";
@@ -58,7 +59,7 @@ export async function saveSheets(_p: SheetsResult | undefined, fd: FormData): Pr
       items = [];
     }
     if (!Array.isArray(items) || !items.length || items.length > 50) throw new Refused(l("Thêm ít nhất một Ref", "Add at least one Ref"));
-    const [sheets, rates, jobList] = await Promise.all([loadSheets(), loadRates(), portfolio(u)]);
+    const [sheets, rates, jobList, repaid] = await Promise.all([loadSheets(), loadRates(), portfolio(u), paidParts()]);
     if (!sheets) throw new Refused(l("Mục này chưa được cài đặt trong cơ sở dữ liệu", "This isn't set up in the database yet"));
     const jobs = new Map(jobList.map((j) => [j.id, j]));
 
@@ -74,7 +75,7 @@ export async function saveSheets(_p: SheetsResult | undefined, fd: FormData): Pr
       if (x.id) {
         if (!old || !oldSheet) throw no(l("Chi phí này không còn nữa", "This expense no longer exists"));
         const mine = old.createdById === u.id || old.employeeId === u.id;
-        const editable = (mine && (old.status === "DRAFT" || old.status === "RETURNED")) || (accountant && old.status !== "REJECTED" && old.status !== "DRAFT" && !old.reimbursementId);
+        const editable = (mine && (old.status === "DRAFT" || old.status === "RETURNED")) || (accountant && old.status !== "REJECTED" && old.status !== "DRAFT" && !old.reimbursementId && !repaid.has(old.id));
         if (!editable) throw no(l("Không thể sửa chi phí này", "This expense can't be edited"));
         if (old.status === "APPROVED" && !reason) throw no(l("Nhập lý do khi sửa chi phí đã duyệt", "Give a reason for changing an approved expense"));
       } else if (job?.status === "CANCELLED") throw no(l("Hồ sơ đã hủy", "This job is cancelled"));

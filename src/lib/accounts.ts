@@ -68,6 +68,9 @@ export type Paid = {
 };
 export type Account = { id: string; name: string; short: string; currency: Cur; /** its page in the partner directory */ profile?: string; charges: Charge[]; paid: Paid[]; total: number; got: number; left: number; open: number; /** paid and not given to a Ref yet, advances included */ free?: number; /** the part of `free` paid before anything was owed */ prepaid?: number };
 
+/** What of an unallocated payment can still go to a Ref: money given back since is no longer there. */
+export const stillFree = (a: Account, p: Paid) => (p.free ? Math.max(0, Math.min(p.amount, tidy(p.advance !== undefined ? (a.prepaid ?? 0) : (a.free ?? 0) - (a.prepaid ?? 0), a.currency))) : 0);
+
 export const tidy = (n: number, c: Cur) => (c === "USD" ? Math.round(n * 100) / 100 : Math.round(n));
 /** $1,234.50 or 1.234.567 ₫ */
 export function cash(n: number, c: string, _vi = true) {

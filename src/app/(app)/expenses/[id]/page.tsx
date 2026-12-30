@@ -1,3 +1,4 @@
+import { paidParts } from "@/lib/payrollBooks";
 import { VendorName } from "@/components/VendorInput";
 import { vendorFinder } from "@/lib/vendorServer";
 import Link from "next/link";
@@ -44,6 +45,7 @@ export default async function ExpensePage({ params }: { params: Promise<{ id: st
   const dups = (await duplicatesOf(id));
   const advance = e.advanceId ? (await first(db.select().from(t.advances).where(eq(t.advances.id, e.advanceId)))) : null;
   const reimb = e.reimbursementId ? (await first(db.select().from(t.reimbursements).where(eq(t.reimbursements.id, e.reimbursementId)))) : null;
+  const part = (await paidParts()).get(id) ?? 0;
   const history = (await db.select().from(t.auditLogs).where(eq(t.auditLogs.entityId, id)).orderBy(desc(t.auditLogs.createdAt)));
   const [pay, payCls] = paymentState(e, vi);
 
@@ -55,7 +57,7 @@ export default async function ExpensePage({ params }: { params: Promise<{ id: st
   // drafts stay private to their author
   const together = others.length ? (await db.select().from(t.expenses).where(inArray(t.expenses.id, others))).filter((x) => mine || (seesAllFinance(u) && x.status !== "DRAFT") || inTeam(team, u, x)) : [];
   const edit = (await expenseForEdit(id))!;
-  const canEdit = ((mine && (e.status === "DRAFT" || e.status === "RETURNED")) || (accountant && e.status !== "REJECTED" && !e.reimbursementId));
+  const canEdit = ((mine && (e.status === "DRAFT" || e.status === "RETURNED")) || (accountant && e.status !== "REJECTED" && !e.reimbursementId && !part));
 
   const info: [string, React.ReactNode][] = [
     [l("Loại chi phí", "Category"), categoryName(e.category, vi)],
@@ -242,6 +244,11 @@ export default async function ExpensePage({ params }: { params: Promise<{ id: st
             <p className="text-sm">
               {l("Trừ vào tạm ứng ", "Paid from advance ")}
               <Link className="link" href={`/advances/${advance.id}`}>{advance.ref}</Link>
+            </p>
+          )}
+          {part > 0 && (
+            <p className="notice mt-3">
+              {e.reimbursementId && !reimb ? l("Đã hoàn ứng cùng kỳ lương", "Reimbursed with payroll") : l(`Đã trả ${vnd(part)} cùng kỳ lương`, `${vnd(part)} repaid with payroll`)}
             </p>
           )}
           {reimb && (

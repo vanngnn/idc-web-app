@@ -6,10 +6,11 @@ import { dayOf } from "./dates";
 import { TEMPLATE, isTemplate, readSheet } from "./expenseTemplates";
 import { seesAllFinance } from "./financeServer";
 import { todayIso } from "./format";
+import { leftOn, loadPayrollBooks, paidParts } from "./payrollBooks";
 import { teamOf } from "./peopleServer";
 import { loadSheets } from "./sheetServer";
 import { missingTable } from "./stockServer";
-import { SECTIONS, cellsOf, fieldOfCategory, weekFrom, weekOf, type ReportLine, type Section, type Week } from "./weekReport";
+import { SECTIONS, cellsOf, fieldOfCategory, summary, weekFrom, weekOf, type ReportLine, type Section, type Week } from "./weekReport";
 
 /** Expense → week it was handed in for. Null before the table exists in this database. */
 export async function loadReportWeeks(): Promise<Map<string, string> | null> {
@@ -37,7 +38,7 @@ export function pickWeek(key: string | undefined): Week {
 
 /** Everything the report pages need, read once per request. */
 const loadAll = cache(async () => {
-  const [expenses, allocs, sheets, weeks, jobs, files, users] = await Promise.all([
+  const [expenses, allocs, sheets, weeks, jobs, files, users, repaid] = await Promise.all([
     db.select().from(t.expenses),
     db.select().from(t.expenseAllocations),
     loadSheets(),
@@ -45,10 +46,11 @@ const loadAll = cache(async () => {
     db.select({ id: t.jobs.id, code: t.jobs.code, service: t.jobs.service, vessel: t.jobs.vesselName, title: t.jobs.title }).from(t.jobs),
     db.select({ e: t.expenseFiles.expenseId }).from(t.expenseFiles),
     db.select({ id: t.users.id, name: t.users.fullName, active: t.users.active }).from(t.users),
+    paidParts(),
   ]);
   const linesOf = Map.groupBy(allocs, (a) => a.expenseId),
     count = Map.groupBy(files, (f) => f.e);
-  return { expenses: expenses.filter(reported), linesOf, count, sheets: new Map((sheets ?? []).map((s) => [s.expenseId, s])), weeks, jobs: new Map(jobs.map((j) => [j.id, j])), users };
+  return { expenses: expenses.filter(reported), linesOf, count, sheets: new Map((sheets ?? []).map((s) => [s.expenseId, s])), weeks, jobs: new Map(jobs.map((j) => [j.id, j])), users, repaid };
 });
 type All = Awaited<ReturnType<typeof loadAll>>;
 
@@ -58,7 +60,11 @@ function linesFor(e: Expense, d: All, week: Week): ReportLine[] {
     sheet = tpl ? readSheet(saved!.data) : null;
   const allocs = d.linesOf.get(e.id) ?? [];
   const parts = allocs.length ? allocs.map((a) => ({ key: a.id, job: d.jobs.get(a.serviceJobId ?? a.masterId), amount: a.amountVnd })) : [{ key: e.id, job: undefined, amount: e.amountVnd }];
+  // what was repaid in part is spread over the lines from the top
+  let rest = e.reimbursementId ? e.amountVnd : (d.repaid.get(e.id) ?? 0);
   return parts.map(({ key, job, amount }) => {
+    const repaid = Math.min(rest, amount);
+    rest -= repaid;
     const service = tpl && parts.length === 1 ? tpl : job ? (job.service ?? "AGY") : "OTHER",
       section: Section = SECTIONS.find((s) => s === service) ?? "OTHER";
     const field = fieldOfCategory(section, e.category);
@@ -72,7 +78,7 @@ function linesFor(e: Expense, d: All, week: Week): ReportLine[] {
       notes: [...(sheet ? facts : section === "OTHER" ? [] : [e.title]), e.merchant, e.note].filter(Boolean).join(" · "), accountNote: sheet?.info.accountNote ?? "",
       boatRef: sheet?.info.boatRef ?? "", position: sheet?.info.position ?? "",
       cells: cellsOf(section, amount, amounts), amount,
-      status: e.status, statusNote: e.statusNote, owed: e.paidBy === "EMPLOYEE", paidBy: e.paidBy, reimbursed: !!e.reimbursementId, files: d.count.get(e.id)?.length ?? 0,
+      status: e.status, statusNote: e.statusNote, owed: e.paidBy === "EMPLOYEE", paidBy: e.paidBy, reimbursed: !!e.reimbursementId, repaid, files: d.count.get(e.id)?.length ?? 0,
     };
   });
 }
@@ -102,7 +108,8 @@ export async function weekOverview(week: Week) {
 
 /** What each person is still waiting for, over all weeks: only money they spent themselves. */
 export async function staffBalances() {
-  const [d, paid] = await Promise.all([loadAll(), db.select({ amount: t.reimbursements.amountVnd, on: t.reimbursements.paidOn }).from(t.reimbursements)]);
+  const [d, direct, payroll] = await Promise.all([loadAll(), db.select({ amount: t.reimbursements.amountVnd, on: t.reimbursements.paidOn }).from(t.reimbursements), loadPayrollBooks()]);
+  const paid = [...direct, ...(payroll?.payments ?? []).map((p) => ({ amount: p.expenseVnd, on: p.paidOn }))];
   const month = todayIso().slice(0, 7);
   const rows = d.users
     .map((x) => {
@@ -112,7 +119,7 @@ export async function staffBalances() {
         total = (list: Expense[]) => list.reduce((n, e) => n + e.amountVnd, 0);
       // opens the oldest report that still needs something done
       const week = (due.length ? due : waiting).map((e) => reportWeek(e, d.weeks)).sort()[0] ?? thisWeek().key;
-      return { id: x.id, name: x.name, active: x.active, waiting: total(waiting), due: total(due), week };
+      return { id: x.id, name: x.name, active: x.active, waiting: total(waiting), due: due.reduce((n, e) => n + leftOn(e, d.repaid), 0), week };
     })
     .filter((x) => x.active || x.waiting || x.due)
     .sort((a, b) => b.due - a.due || b.waiting - a.waiting || a.name.localeCompare(b.name, "vi"));
@@ -126,9 +133,25 @@ export async function owedWeeks(personId?: string) {
   for (const e of d.expenses)
     if (e.paidBy === "EMPLOYEE" && e.status === "APPROVED" && !e.reimbursementId && (!personId || e.employeeId === personId)) {
       const k = reportWeek(e, d.weeks);
-      map.set(k, (map.get(k) ?? 0) + e.amountVnd);
+      map.set(k, (map.get(k) ?? 0) + leftOn(e, d.repaid));
     }
   return [...map].flatMap(([key, amount]) => { const week = weekFrom(key); return week ? [{ week, amount }] : []; }).sort((a, b) => b.week.key.localeCompare(a.week.key));
+}
+
+/** What everyone handed in for some weeks, for payroll: supplier bills and what the company paid itself are left out. */
+export async function handedIn() {
+  const d = await loadAll();
+  return {
+    users: d.users, repaid: d.repaid,
+    expenses: d.expenses
+      .filter((e) => (e.status === "APPROVED" || e.status === "SUBMITTED") && (e.paidBy === "EMPLOYEE" || e.paidBy === "ADVANCE"))
+      .flatMap((e) => {
+        const week = weekFrom(reportWeek(e, d.weeks));
+        if (!week) return [];
+        const lines = linesFor(e, d, week);
+        return [{ e, week, ctp: summary(lines).ctp, sections: lines.map((x) => x.section) }];
+      }),
+  };
 }
 
 /** Reports with lines waiting for a decision by this user. */

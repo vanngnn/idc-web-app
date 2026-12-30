@@ -17,7 +17,7 @@ export function clientLedger(a: Account, slips: Map<string, string> | null, lang
     const c = r.charge,
       p = r.parts[0];
     balance = tidy(balance + r.amount, a.currency);
-    const text = c ? `${c.ref} — ${c.key.startsWith("call:") ? "Trip Account" : serviceName(c.service ?? null, lang)}` : `Remittance ${slips?.get(r.batch) ?? ""}`.trim();
+    const text = c ? `${c.ref} — ${c.key.startsWith("call:") ? "Trip Account" : serviceName(c.service ?? null, lang)}` : `${r.amount > 0 ? (vi ? "Hoàn tiền khách hàng" : "Refund to the client") : "Remittance"} ${slips?.get(r.batch) ?? ""}`.trim();
     const sub = c ? [c.vessel, c.key.startsWith("call:") ? "" : c.title].filter(Boolean).join(" · ") : [p.what, p.method, p.reference, shortRefs(r.parts.map((x) => x.ref), 3) || (p.free ? (p.advance !== undefined ? (vi ? "Trả trước" : "In advance") : vi ? "Chưa phân bổ" : "Not allocated") : "")].filter(Boolean).join(" · ");
     return { key: r.key, date: r.date, text, sub, href: c ? refHref(c.ref, a.currency) : r.batch ? "/transactions/detail/" + r.batch : "", charged: r.amount > 0 ? r.amount : 0, paid: r.amount < 0 ? -r.amount : 0, balance };
   });
