@@ -12,7 +12,7 @@ export type Found = PassportRead & { /** page of the file, from 1 */ page: numbe
 const MAX_PAGES = 20;
 
 /** Each page or photo as a picture large enough to read. */
-async function pictures(file: File): Promise<HTMLCanvasElement[]> {
+export async function pictures(file: File): Promise<HTMLCanvasElement[]> {
   const canvas = (w: number, h: number) => {
     const c = document.createElement("canvas");
     c.width = Math.round(w);

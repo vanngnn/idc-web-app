@@ -1,6 +1,6 @@
 "use client";
 
-import { details, detailValues, hasItems } from "@/lib/workspace";
+import { details, detailValues, hasItems, isDirect } from "@/lib/workspace";
 import { ActionForm } from "@/components/ActionForm";
 import { useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -8,7 +8,6 @@ import { translator, type Lang } from "@/lib/i18n";
 import { saveJob } from "@/actions/jobs";
 import { Field, Modal } from "./Modal";
 import { AgyCreateForm } from "./AgyCreateForm";
-import { CrewChangeForm } from "./CrewChangeForm";
 import { ServiceItemsForm } from "./ServiceItemsForm";
 import { ClientPicker } from "./ClientPicker";
 
@@ -31,26 +30,11 @@ export type JobLite = {
   note: string | null;
 };
 
-export type MasterOption = {
-  id: string;
-  code: string;
-  title: string;
-  vesselName: string | null;
-  port: string | null;
-  customerId: string;
-};
-
 type Common = {
-  /** Services the user may create (for the new-AGY form). */
-  allowed?: string[];
-  /** Dialog title for a new record (defaults to "New job"). */
-  heading?: string;
-  /** Active AGY master jobs to pick from when creating a CC / DN / SPP record without a fixed master. */
-  masters?: MasterOption[];
   initialClient?: string;
   source?: { id: string; service: string; title: string; customerId: string };
+  /** AGY of an older service record */
   master?: JobLite;
-  service?: string;
   preview?: string;
   lang: Lang;
   customers: Option[];
@@ -64,30 +48,24 @@ export function JobForm({
   customers,
   initialClient,
   master,
-  service,
   source,
   preview,
   users,
-  masters,
-  heading,
   onClose,
 }: Common & { job: JobLite | null; onClose: () => void }) {
   const t = translator(lang);
   const vi = lang === "vi",
-    category = job?.service ?? service ?? "AGY";
+    category = job?.service ?? "AGY",
+    direct = !!job && isDirect(job);
   const values = detailValues(job?.instructions);
-  // CC / DN / SPP records must hang off an existing master AGY job.
-  const pickMaster = !job && !master && category !== "AGY";
-  const [picked, setPicked] = useState("");
   const [clientId, setClientId] = useState(
     job?.customerId && job.customerId !== "pending-client"
       ? job.customerId
       : (source?.customerId ?? initialClient ?? ""),
   );
-  const chosen: MasterOption | undefined =
-    master ?? masters?.find((m) => m.id === picked);
-  // Linked services inherit the client from their master AGY: never ask for it again.
-  const inherited = !!chosen || !!job?.masterId || pickMaster;
+  // An older service record follows its AGY; a customer's own job keeps the customer its Ref is numbered for.
+  const linked = !!master || !!job?.masterId,
+    fixed = linked || direct;
   const router = useRouter();
   const [state, action, pending] = useActionState(saveJob, undefined);
   useEffect(() => {
@@ -99,49 +77,16 @@ export function JobForm({
 
   return (
     <Modal
-      title={job ? t("job.editTitle") : (heading ?? t("job.newTitle"))}
+      title={job ? t("job.editTitle") : t("job.newTitle")}
       onClose={onClose}
       wide
     >
       <ActionForm action={action} className="grid gap-3 md:grid-cols-2">
         <input type="hidden" name="id" value={job?.id ?? ""} />
-        {!pickMaster && (
-          <input type="hidden" name="masterId" value={master?.id ?? ""} />
-        )}
         <input type="hidden" name="service" value={category} />
         <input type="hidden" name="quoteId" value={source?.id ?? ""} />
-        {pickMaster && (
-          <Field
-            label={vi ? "AGY gốc (bắt buộc)" : "Master AGY (required)"}
-            className="md:col-span-2"
-          >
-            <select
-              name="masterId"
-              required
-              className="input"
-              value={picked}
-              onChange={(e) => setPicked(e.target.value)}
-            >
-              <option value="">
-                {vi ? "Chọn hồ sơ AGY…" : "Choose an AGY job…"}
-              </option>
-              {(masters ?? []).map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.code} — {m.vesselName || m.title}
-                </option>
-              ))}
-            </select>
-            {!masters?.length && (
-              <p className="help">
-                {vi
-                  ? "Chưa có hồ sơ AGY đang mở. Tạo AGY trước."
-                  : "No open AGY jobs yet. Create an AGY job first."}
-              </p>
-            )}
-          </Field>
-        )}
         <div className="notice">
-          {chosen && chosen.code + " → "}
+          {master && master.code + " → "}
           {job?.code ??
             preview ??
             category + " · " + (vi ? "Tự động" : "Automatic")}
@@ -170,22 +115,10 @@ export function JobForm({
           />
         </Field>
         <Field label={t("job.customer")}>
-          {inherited ? (
+          {fixed ? (
             <div className="input bg-slate-50 dark:bg-slate-800">
-              {chosen || job?.masterId ? (
-                <>
-                  {customers.find(
-                    (c) => c.id === (chosen?.customerId ?? job?.customerId),
-                  )?.name ?? (vi ? "Chưa gán khách hàng" : "No client yet")}
-                  <span className="ml-1 text-xs text-slate-500">
-                    {vi ? "(theo AGY gốc)" : "(from master AGY)"}
-                  </span>
-                </>
-              ) : (
-                <span className="text-slate-400">
-                  {vi ? "Lấy theo AGY gốc" : "Taken from the master AGY"}
-                </span>
-              )}
+              {customers.find((c) => c.id === (master?.customerId ?? job?.customerId))?.name ?? (vi ? "Chưa gán khách hàng" : "No client yet")}
+              <span className="ml-1 text-xs text-slate-500">{direct ? (vi ? "(theo mã Ref)" : "(set by the Ref)") : vi ? "(theo hồ sơ AGY)" : "(from the AGY job)"}</span>
             </div>
           ) : (
             <ClientPicker
@@ -225,18 +158,16 @@ export function JobForm({
         <Field label={t("f.vessel")}>
           <input
             name="vesselName"
-            readOnly={!!chosen || !!job?.masterId || pickMaster}
-            key={"v" + (chosen?.id ?? "")}
-            defaultValue={chosen?.vesselName ?? job?.vesselName ?? ""}
+            readOnly={linked}
+            defaultValue={master?.vesselName ?? job?.vesselName ?? ""}
             className="input"
           />
         </Field>
         <Field label={t("f.port")}>
           <input
             name="port"
-            readOnly={!!chosen || !!job?.masterId || pickMaster}
-            key={"p" + (chosen?.id ?? "")}
-            defaultValue={chosen?.port ?? job?.port ?? ""}
+            readOnly={linked}
+            defaultValue={master?.port ?? job?.port ?? ""}
             className="input"
           />
         </Field>
@@ -303,37 +234,24 @@ export function JobFormButton(
         {props.label}
       </button>
       {open &&
-        (!props.job && !props.master && (props.service ?? "AGY") === "AGY" ? (
+        (!props.job ? (
           <AgyCreateForm
             lang={props.lang}
             customers={props.customers}
             users={props.users}
             preview={props.preview}
             initialClient={props.source?.customerId ?? props.initialClient}
-            allowed={props.allowed}
             quote={props.source ? { id: props.source.id, title: props.source.title } : undefined}
             onClose={() => setOpen(false)}
           />
-        ) : !props.job && props.master && props.service === "CC" ? (
-          <CrewChangeForm
-            lang={props.lang}
-            master={props.master}
-            customers={props.customers}
-            users={props.users}
-            preview={props.preview}
-            source={props.source}
-            onClose={() => setOpen(false)}
-          />
-        ) : props.master && hasItems(props.job?.service ?? props.service) ? (
+        ) : hasItems(props.job.service) ? (
           <ServiceItemsForm
-            service={(props.job?.service ?? props.service) === "SPP" ? "SPP" : "DN"}
+            service={props.job.service}
             lang={props.lang}
             job={props.job}
             master={props.master}
             customers={props.customers}
             users={props.users}
-            preview={props.preview}
-            source={props.source}
             onClose={() => setOpen(false)}
           />
         ) : (

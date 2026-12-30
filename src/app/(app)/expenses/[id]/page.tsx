@@ -184,12 +184,12 @@ export default async function ExpensePage({ params }: { params: Promise<{ id: st
       <section className="card space-y-2">
         <h2 className="section-title">{l("Phân bổ chi phí", "Charged to")}</h2>
         {e.overhead ? (
-          <p className="muted">{l("Chi phí chung công ty — không gắn hồ sơ AGY.", "Company overhead — not charged to an AGY job.")}</p>
+          <p className="muted">{l("Chi phí chung công ty — không gắn hồ sơ.", "Company overhead — not charged to a job.")}</p>
         ) : (
           <table className="table">
             <thead>
               <tr>
-                <th>{l("Hồ sơ AGY", "AGY job")}</th>
+                <th>{l("Hồ sơ", "Job")}</th>
                 <th>{l("Dịch vụ", "Service")}</th>
                 <th className="text-right">{l("Số tiền", "Amount")}</th>
               </tr>
@@ -203,7 +203,7 @@ export default async function ExpensePage({ params }: { params: Promise<{ id: st
                     <td>{m ? <Link className="link" href={`/jobs/${m.id}?tab=finance`}>{m.code} · {m.vesselName}</Link> : "—"}</td>
                     <td>
                       {a.serviceJobId
-                        ? s ? <Link className="link" href={`/jobs/${s.id}?tab=finance`}>{serviceName(s.service, lang)} · {s.code}</Link> : "—"
+                        ? s ? <Link className="link" href={`/jobs/${s.id}?tab=finance`}>{serviceName(s.service, lang)}{s.id !== m?.id && ` · ${s.code}`}</Link> : "—"
                         : l("Chi phí chung của AGY", "General AGY cost")}
                     </td>
                     <td className="text-right tabular-nums">{vnd(a.amountVnd)}</td>

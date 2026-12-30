@@ -39,7 +39,7 @@ export function RequestAdvanceButton({ vi, masters, users, accountant, meId }: {
             <Field label={l("Mục đích *", "Purpose *")}>
               <input name="purpose" required className="input" placeholder={l("VD: Chi phí đi lại & phí cảng cho tàu TAN AN ADVANCE", "e.g. Transport & port fees for TAN AN ADVANCE")} />
             </Field>
-            <Field label={l("Hồ sơ AGY liên quan", "Related AGY job")}>
+            <Field label={l("Hồ sơ liên quan", "Related job")}>
               <select name="masterId" defaultValue="" className="input">
                 <option value="">{l("Không gắn hồ sơ", "None")}</option>
                 {masters.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}

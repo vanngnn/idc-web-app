@@ -21,6 +21,8 @@ export const SERVICE_TABS: Record<Service, readonly Tab[]> = {
   DN: [["materials", "Vật tư", "Materials"], ["deliveries", "Cấp hàng", "Deliveries"], schedule, tasks, finance, documents, activity],
   SPP: [["dashboard", "Tổng quan", "Overview"], schedule, tasks, finance, documents, activity],
 };
+/** A customer's own job is billed by itself: no Trip Account, so a crew change has its finances like the others. */
+export const directTabs = (service: Service): readonly Tab[] => (service === "CC" ? [["crew", "Thuyền viên", "Crew"], schedule, tasks, finance, ["invoices", "Chứng từ", "Receipts"], documents, activity] : SERVICE_TABS[service]);
 const ICONS: Record<Service, typeof Ship> = { AGY: Ship, CC: Users, DN: Layers, SPP: Package };
 const rule = "border-slate-200 dark:border-slate-800";
 
@@ -116,12 +118,14 @@ export function VoyageHeader({ lang, voyage, client, facts, cards, editButton, c
   );
 }
 
-/** Top of a service page: way back to the voyage, vessel, then the tabs. */
-export function ServiceHeader({ lang, j, voyage, vesselHref, title, orders, add, facts, notes, badge, client, tabs, tab, editButton }: {
+/** Top of a job: where it belongs, vessel, then the tabs. */
+export function ServiceHeader({ lang, j, voyage, trail, vesselHref, title, orders, add, facts, notes, badge, client, tabs, tab, editButton }: {
   lang: Lang;
   j: Job;
-  /** missing when this user can't see the AGY it belongs to */
+  /** only for older services filed under an AGY this user can see */
   voyage?: Job;
+  /** the lists this job is in */
+  trail: { name: string; href: string }[];
   vesselHref?: string;
   title: string;
   /** every order of this service on the voyage */
@@ -144,12 +148,18 @@ export function ServiceHeader({ lang, j, voyage, vesselHref, title, orders, add,
       <div className="space-y-2">
         <div className="muted">
           <Link className="link" href="/jobs">{l("Quản lý nghiệp vụ", "Operations")}</Link> /{" "}
-          {back && (
+          {trail.map((x) => (
+            <span key={x.href}>
+              <Link className="link" href={x.href}>{x.name}</Link> /{" "}
+            </span>
+          ))}
+          {back ? (
             <>
-              <Link className="link" href={back}>{voyage.code}</Link> /{" "}
+              <Link className="link" href={back}>{voyage.code}</Link> / {title}
             </>
+          ) : (
+            j.code
           )}
-          {title}
         </div>
         {back && (
           <Link href={back} className="inline-flex items-center gap-2 text-sm text-slate-600 hover:underline dark:text-slate-300">

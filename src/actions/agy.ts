@@ -1,5 +1,7 @@
 "use server";
 
+import { tidyRefCode } from "@/lib/refCode";
+import { refCodeProblem, storeRefCode } from "@/lib/refCodes";
 import { revalidatePath } from "next/cache";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { db, t, first, one } from "@/db";
@@ -11,7 +13,7 @@ import { portfolio } from "@/lib/portfolio";
 import { getT } from "@/lib/i18n-server";
 import { cleanVessel } from "@/lib/fleet";
 import { ensureVessel, loadFleet } from "@/lib/fleetServer";
-import { active, codes, detailValues, serviceName, services, type Service } from "@/lib/workspace";
+import { active, detailValues, services, type Service } from "@/lib/workspace";
 
 export type Duplicate = { id: string; code: string; vessel: string; eta: string | null; client: string };
 export type CreateResult = { ok?: boolean; error?: string; id?: string; duplicate?: Duplicate };
@@ -19,9 +21,8 @@ export type CreateResult = { ok?: boolean; error?: string; id?: string; duplicat
 const PENDING = "pending-client";
 
 /**
- * "Tạo AGY mới": creates the master AGY job and, for every extra service ticked
- * (Crew Change, Dunnage, Spare Parts), a linked record that inherits the client,
- * vessel and port from the master. Each service keeps its own numbering.
+ * "Tạo AGY mới": an agency job. Services a customer orders directly (crew change, dunnage,
+ * spare parts) are jobs of their own with that customer's Ref, see saveJob.
  */
 export async function createAgyJob(_prev: CreateResult | undefined, fd: FormData): Promise<CreateResult> {
   const user = await requireUser();
@@ -31,20 +32,12 @@ export async function createAgyJob(_prev: CreateResult | undefined, fd: FormData
 
   const vessel = cleanVessel(f("vesselName") ?? "");
   const customerId = f("customerId");
-  const wanted = [...new Set(fd.getAll("services").map(String))].filter((c): c is Service => codes.includes(c as Service));
-  if (!vessel || !customerId || customerId === PENDING || wanted.length === 0) return { error: tr("err.required") };
+  if (!vessel || !customerId || customerId === PENDING) return { error: tr("err.required") };
 
   const customer = (await first(db.select().from(t.customers).where(eq(t.customers.id, customerId))));
   if (!customer) return { error: vi ? "Không tìm thấy khách hàng" : "Client not found" };
 
   if (!canByCode(user, "AGENCY", "FULL")) return { error: tr("c.noPermission") };
-  const denied = wanted.filter((c) => c !== "AGY" && !canByCode(user, services[c], "FULL"));
-  if (denied.length)
-    return {
-      error:
-        (vi ? "Bạn không có quyền tạo: " : "You can't create: ") + denied.map((c) => serviceName(c, lang)).join(", "),
-    };
-
   const eta = f("eta"),
     etd = f("etd");
   if (eta && etd && eta > etd) return { error: vi ? "ETA phải trước ETD" : "ETA must be before ETD" };
@@ -93,8 +86,7 @@ export async function createAgyJob(_prev: CreateResult | undefined, fd: FormData
   const fleet = await loadFleet();
   const id = await db.transaction(
       async () => {
-        // continue from the latest AGY reference (AGY27-009 -> AGY27-010);
-        // linked services are numbered in the same year as their master
+        // continue from the latest AGY reference (AGY27-009 -> AGY27-010)
         const year = (await workingYear("AGY"));
         const code = (await nextJobCode("AGY", year));
         const master = (await one(db
@@ -114,7 +106,7 @@ export async function createAgyJob(_prev: CreateResult | undefined, fd: FormData
                   etd,
                   assigneeId,
                   note,
-                  instructions: JSON.stringify({ requested: wanted.join(",") }),
+                  instructions: JSON.stringify({ requested: "AGY" }),
                 })
                 .returning({ id: t.jobs.id })));
         // the owner comes from the vessel list; a new vessel is added to it
@@ -122,31 +114,8 @@ export async function createAgyJob(_prev: CreateResult | undefined, fd: FormData
         // keep the Trip Account ledger in step, as the old AGY form did
         await db.insert(t.agencyCalls)
                     .values({ year, ref: code, vesselName: vessel, owner: owner?.code ?? null, port, arrivalDate: eta, departureDate: etd });
-        (await audit(user.id, "job.create", "Job", `${code} · ${customer.shortName} · ${wanted.join("+")}`, master.id));
+        (await audit(user.id, "job.create", "Job", `${code} · ${customer.shortName}`, master.id));
 
-        for (const c of wanted) {
-          if (c === "AGY") continue;
-          const childCode = (await nextJobCode(c, year));
-          const child = (await one(db
-                    .insert(t.jobs)
-                    .values({
-                      code: childCode,
-                      title: `${serviceName(c, lang)} · ${vessel}`,
-                      service: c,
-                      masterId: master.id,
-                      status: "OPEN",
-                      customerId,
-                      createdById: user.id,
-                      departmentId: await deptOf(c),
-                      vesselName: vessel,
-                      port,
-                      eta,
-                      etd,
-                      instructions: "{}",
-                    })
-                    .returning({ id: t.jobs.id })));
-          (await audit(user.id, "job.create", "Job", `${childCode} → ${code}`, child.id));
-        }
         if (quoteId)
           await db.update(t.records).set({ state: "converted", jobId: master.id }).where(eq(t.records.id, quoteId));
         return master.id;
@@ -162,24 +131,26 @@ export async function quickCreateCustomer(
   name: string,
   shortName?: string,
   code?: string,
-): Promise<{ ok?: boolean; error?: string; customer?: { id: string; name: string } }> {
+): Promise<{ ok?: boolean; error?: string; customer?: { id: string; name: string; code: string } }> {
   const user = await requireUser();
   const { t: tr, lang } = await getT();
   if (!canByCode(user, "AGENCY", "FULL") && !canEditOtherServices(user)) return { error: tr("c.noPermission") };
   const n = name.trim(),
     s = (shortName ?? "").trim() || n,
-    c = (code ?? "").trim() || null;
+    c = tidyRefCode(code);
   if (!n) return { error: tr("err.required") };
   const dup = (await first(db
       .select()
       .from(t.customers)
       .where(and(sql`lower(${t.customers.name}) = lower(${n})`, ne(t.customers.id, PENDING)))));
   if (dup) return { error: lang === "vi" ? `Khách hàng "${dup.name}" đã tồn tại` : `Client "${dup.name}" already exists` };
-  if (c && (await first(db.select().from(t.customers).where(eq(t.customers.code, c))))) return { error: tr("err.codeTaken") };
-  const row = (await one(db.insert(t.customers).values({ name: n, shortName: s, code: c, createdById: user.id }).returning()));
+  const problem = c && (await refCodeProblem(c, null, lang === "vi"));
+  if (problem) return { error: problem };
+  const row = (await one(db.insert(t.customers).values({ name: n, shortName: s, createdById: user.id }).returning()));
+  if (c) await storeRefCode(row.id, c);
   (await audit(user.id, "customer.create", "Customer", n, row.id));
   revalidatePath("/", "layout");
-  return { ok: true, customer: { id: row.id, name: row.shortName } };
+  return { ok: true, customer: { id: row.id, name: row.shortName, code: c } };
 }
 
 /** "Gán khách hàng": set the client of an AGY job and every service linked to it. */

@@ -7,6 +7,9 @@ import { listExpenses } from "@/lib/expenseQueries";
 import { vnd } from "@/lib/finance";
 import { loadRates } from "@/lib/sheetServer";
 import { RatesButton } from "@/components/sheets/RatesButton";
+import { weekName } from "@/lib/weekReport";
+import { waitingReports } from "@/lib/weekReportServer";
+import Link from "next/link";
 import { ExpenseTable } from "@/components/ExpenseTable";
 
 export const metadata = { title: "Chi phí chờ duyệt" };
@@ -21,6 +24,7 @@ export default async function Approvals() {
   const rows = (await listExpenses(u, { team })).filter((e) => e.status === "SUBMITTED" && (accountant || inTeam(team, u, e)));
   const flags = new Map(await Promise.all(rows.map(async (e) => [e.id, (await duplicatesOf(e.id)).length] as const)));
   const flagged = [...flags.values()].filter(Boolean).length;
+  const reports = await waitingReports(new Set(rows.map((e) => e.id)));
   const missing = rows.filter((e) => !e.files).length;
   return (
     <div className="space-y-4">
@@ -36,7 +40,26 @@ export default async function Approvals() {
       </div>
         {accountant && <RatesButton vi={vi} rates={await loadRates()} />}
       </div>
+      {reports.length > 0 && (
+        <section className="card overflow-x-auto !p-0">
+          <div className="row px-5 pt-4"><h2 className="section-title">{vi ? "Báo cáo tuần chờ duyệt" : "Weekly reports to approve"}</h2><Link className="link text-sm" href="/expense-approvals/report">{vi ? "Xem tất cả" : "See all"}</Link></div>
+          <table className="table">
+            <thead><tr><th>{vi ? "Nhân viên" : "Employee"}</th><th>{vi ? "Tuần" : "Week"}</th><th className="!text-right">{vi ? "Khoản chờ duyệt" : "Waiting"}</th><th className="!text-right">{vi ? "Số tiền" : "Amount"}</th></tr></thead>
+            <tbody>
+              {reports.map((r) => (
+                <tr key={r.who + r.week.key}>
+                  <td><Link className="link font-medium" href={`/expense-approvals/report?who=${r.who}&week=${r.week.key}`}>{r.name}</Link></td>
+                  <td className="whitespace-nowrap">{weekName(r.week, vi)}</td>
+                  <td className="text-right tabular-nums">{r.n}</td>
+                  <td className="whitespace-nowrap text-right tabular-nums">{vnd(r.total)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
       <div className="card !p-0">
+        {reports.length > 0 && <h2 className="section-title px-5 pt-4">{vi ? "Từng khoản chi" : "Each expense"}</h2>}
         <ExpenseTable rows={rows} vi={vi} flags={flags} empty={vi ? "Không có chi phí nào chờ duyệt 🎉" : "Nothing waiting for approval 🎉"} />
       </div>
     </div>

@@ -8,11 +8,11 @@ import { str } from "@/lib/format";
 import { getLang } from "@/lib/i18n-server";
 import { fmtQty, toQty } from "@/lib/dunnage";
 import { storeReceipt } from "@/lib/storage";
-import { PREFIX, STARTER, balances, nameKey, namesOf, type StockPlace, type StockType } from "@/lib/stock";
+import { STARTER, balances, nameKey, namesOf, type StockPlace, type StockType } from "@/lib/stock";
 import { findVendor, priceOn } from "@/lib/vendors";
 import { purchaseCost } from "@/lib/accountsServer";
 import { loadPayments, paidOn } from "@/lib/paymentsServer";
-import { canEditStock, loadMaterials, loadStock } from "@/lib/stockServer";
+import { canEditStock, loadMaterials, loadStock, nextStockRef } from "@/lib/stockServer";
 
 /** Names and units of the materials in use, for the dunnage form. */
 export async function catalogueNames() {
@@ -107,15 +107,6 @@ export async function addStarterMaterials(): Promise<StockResult> {
   });
 }
 
-/** Next slip number of a type for the year of its date. Deleted slips keep theirs. */
-async function nextRef(type: StockType, date: string) {
-  const prefix = PREFIX[type] + date.slice(2, 4) + "-";
-  const n = (await db.select({ ref: t.stockMoves.ref }).from(t.stockMoves))
-    .filter((x) => x.ref.startsWith(prefix))
-    .reduce((max, x) => Math.max(max, Number(x.ref.slice(prefix.length)) || 0), 0);
-  return prefix + String(n + 1).padStart(3, "0");
-}
-
 /** Creates or changes a slip (IN, OUT or MOVE), planned or done, with its attached documents. */
 export async function saveSlip(_prev: StockResult | undefined, fd: FormData): Promise<StockResult> {
   return run(async (u, l) => {
@@ -169,7 +160,7 @@ export async function saveSlip(_prev: StockResult | undefined, fd: FormData): Pr
     if (paid && (values.status !== "DONE" || values.party !== old!.party)) throw new Refused(l("Phiếu này đã có thanh toán cho nhà cung cấp, nên không đổi được nhà cung cấp hoặc trạng thái.", "This purchase already has a supplier payment, so its supplier and status can't change."));
     const row = old
       ? await one(db.update(t.stockMoves).set(values).where(eq(t.stockMoves.id, old.id)).returning())
-      : await one(db.insert(t.stockMoves).values({ ...values, type, ref: await nextRef(type, date), createdById: u.id }).returning());
+      : await one(db.insert(t.stockMoves).values({ ...values, type, ref: await nextStockRef(type, date), createdById: u.id }).returning());
     if (old) await db.delete(t.stockLines).where(eq(t.stockLines.moveId, old.id));
     await db.insert(t.stockLines).values(lines.map((x) => ({ ...x, moveId: row.id })));
     if (paid && (await purchaseCost(row.id))(row.id).total < paid) throw new Refused(l("Tổng tiền thấp hơn số đã trả nhà cung cấp", "The total is below what was already paid to the supplier"));
@@ -210,7 +201,7 @@ export async function saveCount(_prev: StockResult | undefined, fd: FormData): P
     }
     if (!lines.length) throw new Refused(l("Nhập số thực tế cho ít nhất một vật tư", "Enter a counted quantity for at least one material"));
     const row = await one(
-      db.insert(t.stockMoves).values({ ref: await nextRef("COUNT", date), type: "COUNT", date, status: "DONE", toPlace: place, note: get(fd, "note", 1000) || null, createdById: u.id }).returning(),
+      db.insert(t.stockMoves).values({ ref: await nextStockRef("COUNT", date), type: "COUNT", date, status: "DONE", toPlace: place, note: get(fd, "note", 1000) || null, createdById: u.id }).returning(),
     );
     await db.insert(t.stockLines).values(lines.map((x) => ({ ...x, moveId: row.id })));
     const off = lines.filter((x) => x.qty).map((x) => `${stock.materials.find((m) => m.id === x.materialId)?.name} ${x.qty > 0 ? "+" : ""}${fmtQty(x.qty)}`);

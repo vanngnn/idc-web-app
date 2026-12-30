@@ -64,6 +64,48 @@
       "when": 1798410686936,
       "tag": "0008_payments",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798574024823,
+      "tag": "0009_expense_reports",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798578674954,
+      "tag": "0010_bill_due_dates",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798578979999,
+      "tag": "0011_vendor_ledger",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798583898108,
+      "tag": "0012_bill_details_devices",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798602353419,
+      "tag": "0013_invoices_money_reports",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798604544846,
+      "tag": "0014_bank_books",
+      "breakpoints": true
     }
   ]
 }

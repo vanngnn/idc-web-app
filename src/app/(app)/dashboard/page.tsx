@@ -48,14 +48,14 @@ export default async function Dashboard() {
   const running = jobs.filter(active),
     cards = codes
       .filter((c) => canByCode(u, services[c], "VIEW"))
-      .map((c) => ({ c, rows: running.filter((j) => runs(j, c)).sort((a, b) => b.code.localeCompare(a.code, undefined, { numeric: true })) })),
+      .map((c) => ({ c, rows: running.filter((j) => runs(j, c)) })),
     tasks = visible.filter((x) => x.status !== "DONE"),
     late = tasks.filter((x) => x.dueDate && x.dueDate < today).length,
     plan = planOf(jobs, today, vi);
 
   const stats = [
     { name: l("Hồ sơ đang mở", "Open jobs"), n: running.filter((j) => !j.masterId).length, href: "/jobs?status=active", Icon: Ship, tone: "" },
-    { name: l("Dịch vụ đang làm", "Services under way"), n: cards.reduce((n, x) => n + x.rows.length, 0), href: "/services", Icon: Layers, tone: "" },
+    { name: l("Dịch vụ khách hàng đang làm", "Client services under way"), n: cards.reduce((n, x) => n + (x.c === "AGY" ? 0 : x.rows.length), 0), href: "/client-services", Icon: Layers, tone: "" },
     { name: l("Công việc hôm nay", "Tasks due today"), n: tasks.filter((x) => x.dueDate === today).length, href: "/tasks?state=today", Icon: CalendarCheck, tone: "text-sky-700 dark:text-sky-400" },
     { name: l("Công việc quá hạn", "Overdue tasks"), n: late, href: "/tasks?state=late", Icon: Clock, tone: "text-red-600 dark:text-red-400" },
   ];

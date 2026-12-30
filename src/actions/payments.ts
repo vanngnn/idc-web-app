@@ -1,99 +1,192 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { db, t, first } from "@/db";
 import { cash, tidy, type Cur, type Side } from "@/lib/accounts";
 import { loadPayables, loadReceivables, purchaseCost } from "@/lib/accountsServer";
 import { audit } from "@/lib/audit";
 import { requireUser } from "@/lib/auth";
+import { checkBooks, loadBooks, saveDetails, usableAccount } from "@/lib/books";
 import { canApproveFinance } from "@/lib/financeServer";
 import { todayIso } from "@/lib/format";
 import { getT } from "@/lib/i18n-server";
 import { loadPayments, paidOn, type Payment } from "@/lib/paymentsServer";
+import { Refused, post } from "@/lib/postPayment";
+import { loadReports } from "@/lib/reportsMoney";
+import { portfolio } from "@/lib/portfolio";
 import { syncSupplierPaid } from "@/lib/supplierPaid";
+import { ENTRY } from "@/lib/vendorLedger";
+import { checkLedger, loadVendorEntries, numberPayment, storeFiles } from "@/lib/vendorLedgerServer";
+import { loadVendors } from "@/lib/vendorServer";
 
-type Result = { ok?: boolean; error?: string };
-class Refused extends Error {}
+type Result = { ok?: boolean; error?: string; /** the payment that was made */ batch?: string };
 const text = (v: unknown, max = 200) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
-async function run(fn: (u: Awaited<ReturnType<typeof requireUser>>, l: (vi: string, en: string) => string, vi: boolean) => Promise<void>): Promise<Result> {
+async function run(fn: (u: Awaited<ReturnType<typeof requireUser>>, l: (vi: string, en: string) => string, vi: boolean) => Promise<string | void>): Promise<Result> {
   const u = await requireUser();
   const vi = (await getT()).lang === "vi";
   const l = (a: string, b: string) => (vi ? a : b);
   if (!canApproveFinance(u)) return { error: l("Chỉ kế toán hoặc quản trị viên được ghi nhận", "Only accounting or an admin can record this") };
   // asked before the transaction: a missing table inside one would break it
   if ((await loadPayments()) === null) return { error: l("Chưa bật phần thanh toán trên cơ sở dữ liệu này", "Payments aren't set up in this database yet") };
+  await checkLedger();
+  await checkBooks();
+  let batch: string | void;
   try {
-    await db.transaction(() => fn(u, l, vi));
+    batch = await db.transaction(() => fn(u, l, vi));
   } catch (e) {
     if (e instanceof Refused) return { error: e.message };
     throw e;
   }
   revalidatePath("/", "layout");
-  return { ok: true };
+  return { ok: true, batch: batch || undefined };
 }
 
-export type PaymentForm = { date: string; method: string; account: string; reference: string; note: string };
+export type PaymentForm = { date: string; method: string; account: string; reference: string; note: string; /** the company's bank account */ accountId?: string };
 function details(f: PaymentForm, l: (vi: string, en: string) => string) {
   const date = text(f?.date, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) throw new Refused(l("Nhập ngày thanh toán", "Enter the payment date"));
   if (date > nextDay(todayIso())) throw new Refused(l("Ngày thanh toán ở tương lai. Chỉ ghi nhận tiền đã chuyển.", "The payment date is in the future. Only record money that has moved."));
   return { date, method: f.method === "CASH" ? ("CASH" as const) : ("BANK" as const), account: text(f.account, 80) || null, reference: text(f.reference, 120) || null, note: text(f.note, 500) || null };
 }
+async function ownAccount(id: unknown, currency: string, l: (vi: string, en: string) => string) {
+  const a = await usableAccount(text(id, 60), currency);
+  if (a === undefined) throw new Refused(l(`Chọn tài khoản ${currency}`, `Choose a ${currency} account`));
+  return a?.id ?? null;
+}
 /** The server's day can be behind Vietnam's. */
 const nextDay = (d: string) => new Date(Date.parse(d) + 86400_000).toISOString().slice(0, 10);
 
-/** One payment from a client or to a supplier, spread over the debts it settles. */
-export async function savePayment(side: Side, accountId: string, currency: Cur, form: PaymentForm, rows: { key: string; amount: number }[]): Promise<Result> {
+/** One payment from a client or to a supplier, spread over the debts it settles. A vendor's credit is used up with a negative amount. */
+export async function savePayment(side: Side, accountId: string, currency: Cur, form: PaymentForm, rows: { key: string; amount: number }[], docs?: FormData): Promise<Result> {
+  if (!canApproveFinance(await requireUser())) return { error: "Permission denied" };
+  const files = await storeFiles(docs);
+  if (typeof files === "string") return { error: files };
   return run(async (u, l, vi) => {
-    const d = details(form, l);
-    if (!Array.isArray(rows) || rows.length > 300) throw new Refused(l("Dữ liệu không hợp lệ", "Invalid data"));
-    const { accounts } = side === "IN" ? await loadReceivables(u, vi) : await loadPayables(u, vi);
-    const a = accounts.find((x) => x.id === accountId && x.currency === currency);
-    if (!a) throw new Refused(l("Không tìm thấy công nợ này. Tải lại trang.", "This account wasn't found. Reload the page."));
-    const used = rows.filter((r) => Number(r.amount));
-    if (!used.length) throw new Refused(l("Nhập số tiền", "Enter an amount"));
-    if (new Set(used.map((r) => r.key)).size !== used.length) throw new Refused(l("Dữ liệu không hợp lệ", "Invalid data"));
-    const batch = crypto.randomUUID();
-    const done: string[] = [];
-    for (const r of used) {
-      const c = a.charges.find((x) => x.key === r.key);
-      const amount = tidy(Number(r.amount), currency);
-      if (!c) throw new Refused(l("Một khoản nợ không còn nữa. Tải lại trang.", "One of the debts no longer exists. Reload the page."));
-      if (!(amount > 0) || amount > 1e12) throw new Refused(l("Số tiền không hợp lệ", "Invalid amount"));
-      // without a Trip Account yet, what comes in is an advance and has no limit
-      if (!c.noTa && amount > c.left) throw new Refused(l(`${c.ref} chỉ còn ${cash(Math.max(0, c.left), currency)}. Tải lại trang nếu vừa có người ghi nhận.`, `Only ${cash(Math.max(0, c.left), currency, false)} is left on ${c.ref}. Reload the page if someone has just recorded a payment.`));
-      const [type, id] = [c.key.slice(0, c.key.indexOf(":")), c.key.slice(c.key.indexOf(":") + 1)];
-      await db.insert(t.payments).values({ ...d, batch, direction: side, amount, currency, targetType: type as Payment["targetType"], targetId: id, party: a.name, createdById: u.id });
-      if (type === "exp") await syncSupplierPaid(id);
-      done.push(`${c.ref} ${c.title}: ${cash(amount, currency)}`);
+    const d = details(form, l),
+      through = d.method === "BANK" ? await ownAccount(form.accountId, currency, l) : null,
+      batch = crypto.randomUUID(),
+      done = await post(u, l, vi, { side, accountId, currency, d, rows, batch });
+    const ref = await numberPayment(batch, d.date, side === "OUT" ? "PAY" : "REM");
+    if (through) await saveDetails(batch, { accountId: through });
+    if (files.length) {
+      if (!ref) throw new Refused(l("Cơ sở dữ liệu chưa có bảng lưu chứng từ. Bỏ tệp đính kèm để lưu.", "The documents table hasn't been added to this database yet. Remove the files to save."));
+      await db.insert(t.ledgerFiles).values(files.map((f) => ({ ...f, owner: batch, uploadedById: u.id })));
     }
-    await audit(u.id, side === "IN" ? "payment.in" : "payment.out", "Payment", `${a.name}; ${d.date}; ${done.join("; ")}`.slice(0, 1000), batch);
+    await audit(u.id, side === "IN" ? "payment.in" : "payment.out", "Payment", `${ref ? ref + "; " : ""}${done.party}; ${d.date}; ${done.text}`.slice(0, 1000), batch);
+    return batch;
   });
 }
 
-/** Money that moved for another reason than a client's or supplier's debt. */
-export async function saveOther(side: Side, currency: Cur, amount: number, what: string, form: PaymentForm): Promise<Result> {
+/** Money that moved for another reason than a client's or supplier's debt; INTERNAL is between two of the company's accounts. */
+export async function saveOther(kind: Side | "INTERNAL", currency: Cur, amount: number, what: string, form: PaymentForm & { toAccountId?: string }): Promise<Result> {
   return run(async (u, l) => {
-    const d = details(form, l),
-      party = text(what, 200),
-      n = tidy(Number(amount), currency === "USD" ? "USD" : "VND");
+    const cur: Cur = currency === "USD" ? "USD" : "VND",
+      inner = kind === "INTERNAL",
+      d = details(inner ? { ...form, method: "BANK" } : form, l),
+      n = tidy(Number(amount), cur),
+      accountId = d.method === "BANK" ? await ownAccount(form.accountId, cur, l) : null,
+      toAccountId = inner ? await ownAccount(form.toAccountId, cur, l) : null;
+    if (inner && (!accountId || !toAccountId || accountId === toAccountId)) throw new Refused(l("Chọn hai tài khoản khác nhau", "Choose two different accounts"));
+    const names = new Map((await loadBooks())?.accounts.map((a) => [a.id, a.name])),
+      party = inner ? `${names.get(accountId!)} → ${names.get(toAccountId!)}` : text(what, 200);
     if (!party) throw new Refused(l("Nhập nội dung", "Say what it was for"));
     if (!(n > 0) || n > 1e12) throw new Refused(l("Số tiền không hợp lệ", "Invalid amount"));
     const batch = crypto.randomUUID();
-    await db.insert(t.payments).values({ ...d, batch, direction: side === "IN" ? "IN" : "OUT", amount: n, currency: currency === "USD" ? "USD" : "VND", party, createdById: u.id });
-    await audit(u.id, side === "IN" ? "payment.in" : "payment.out", "Payment", `${party}; ${d.date}; ${cash(n, currency)}`, batch);
+    await db.insert(t.payments).values({ ...d, note: inner ? text(what, 200) || d.note : d.note, batch, direction: kind === "IN" ? "IN" : "OUT", amount: n, currency: cur, party, createdById: u.id });
+    await numberPayment(batch, d.date, inner ? "NB" : kind === "IN" ? "THU" : "CHI");
+    if (accountId) await saveDetails(batch, { accountId, toAccountId });
+    await audit(u.id, kind === "IN" ? "payment.in" : "payment.out", "Payment", `${party}; ${d.date}; ${cash(n, cur)}`, batch);
+    return batch;
   });
 }
 
-export async function removePayment(id: string): Promise<Result> {
+/** Gives money that was paid without a Ref to Refs. It stays the same transaction, on the day it moved. */
+export async function allocateAdvance(paymentId: string, rows: { key: string; amount: number }[]): Promise<Result> {
+  return run(async (u, l, vi) => {
+    const p = await first(db.select().from(t.payments).where(and(eq(t.payments.id, text(paymentId, 60)), inArray(t.payments.targetType, ["cus", "ven"]), isNull(t.payments.deletedAt))));
+    if (!p) throw new Refused(l("Khoản chưa phân bổ này không còn nữa. Tải lại trang.", "This unallocated payment no longer exists. Reload the page."));
+    const { accounts } = p.targetType === "cus" ? await loadReceivables(u, vi) : await loadPayables(u, vi),
+      a = accounts.find((x) => x.id === p.targetId && x.currency === p.currency),
+      used = (Array.isArray(rows) ? rows : []).filter((r) => Number(r.amount));
+    if (!a || !used.length || used.length > 300 || new Set(used.map((r) => r.key)).size !== used.length) throw new Refused(l("Chọn Ref và nhập số tiền", "Choose a Ref and enter an amount"));
+    let rest = p.amount;
+    const done: string[] = [];
+    for (const r of used) {
+      const c = a.charges.find((x) => x.key === r.key),
+        amount = tidy(Number(r.amount), p.currency);
+      if (!c || !(amount > 0) || (!c.noTa && amount > c.left)) throw new Refused(l("Số tiền lớn hơn số còn nợ. Tải lại trang.", "The amount is more than what is still owed. Reload the page."));
+      rest = tidy(rest - amount, p.currency);
+      if (rest < 0) throw new Refused(l(`Chỉ còn ${cash(p.amount, p.currency)} chưa phân bổ`, `Only ${cash(p.amount, p.currency)} is left to allocate`));
+      const at = c.key.indexOf(":"),
+        [type, id] = [c.key.slice(0, at), c.key.slice(at + 1)];
+      await db.insert(t.payments).values({ batch: p.batch, direction: p.direction, date: p.date, amount, currency: p.currency, targetType: type as Payment["targetType"], targetId: id, party: p.party, method: p.method, account: p.account, reference: p.reference, note: p.note, createdById: p.createdById, createdAt: p.createdAt });
+      if (type === "exp") await syncSupplierPaid(id);
+      done.push(`${c.ref}: ${cash(amount, p.currency)}`);
+    }
+    // the amount is checked again, so two people can't give the same money away twice
+    const saved = await db.update(t.payments).set(rest > 0 ? { amount: rest } : { deletedAt: new Date() }).where(and(eq(t.payments.id, p.id), eq(t.payments.amount, p.amount), isNull(t.payments.deletedAt))).returning({ id: t.payments.id });
+    if (!saved.length) throw new Refused(l("Có người vừa phân bổ khoản này. Tải lại trang.", "Someone has just allocated this. Reload the page."));
+    await audit(u.id, "payment.allocate", "Payment", `${p.party}; ${done.join("; ")}`.slice(0, 1000), p.batch);
+    return p.batch;
+  });
+}
+
+/**
+ * Takes back a whole payment to a vendor or from a client: everything it settled is owed again. Its number isn't used
+ * again. A transfer someone reported waits for confirmation again.
+ */
+export async function removeBatch(batch: string): Promise<Result> {
+  await requireUser();
+  const reported = await loadReports();
   return run(async (u, l) => {
-    const p = await first(db.select().from(t.payments).where(and(eq(t.payments.id, text(id, 60)), isNull(t.payments.deletedAt))));
-    if (!p) throw new Refused(l("Khoản này đã được xóa", "This payment is already gone"));
-    await db.update(t.payments).set({ deletedAt: new Date() }).where(eq(t.payments.id, p.id));
-    if (p.targetType === "exp" && p.targetId) await syncSupplierPaid(p.targetId);
-    await audit(u.id, "payment.delete", "Payment", `${p.party}; ${p.date}; ${cash(p.amount, p.currency)}`, p.batch);
+    const rows = await db.select().from(t.payments).where(and(eq(t.payments.batch, text(batch, 60)), isNull(t.payments.deletedAt)));
+    if (!rows.length) throw new Refused(l("Khoản này đã được xóa", "This payment is already gone"));
+    await db.update(t.payments).set({ deletedAt: new Date() }).where(and(eq(t.payments.batch, rows[0].batch), isNull(t.payments.deletedAt)));
+    for (const p of rows) if (p.targetType === "exp" && p.targetId) await syncSupplierPaid(p.targetId);
+    if (await loadBooks()) await db.delete(t.transactionDetails).where(eq(t.transactionDetails.key, rows[0].batch));
+    if (reported?.some((r) => r.batch === rows[0].batch)) await db.update(t.moneyReports).set({ status: "PENDING", batch: null, kind: null, reviewNote: null }).where(eq(t.moneyReports.batch, rows[0].batch));
+    await audit(u.id, "payment.delete", "Payment", `${rows[0].party}; ${rows[0].date}; ${cash(rows.filter((p) => p.direction === rows[0].direction).reduce((n, p) => n + p.amount, 0), rows[0].currency)}`, rows[0].batch);
+  });
+}
+
+/** Balance brought forward, a correction, or money the vendor gives back. */
+export async function saveVendorEntry(accountId: string, fd: FormData): Promise<Result> {
+  if (!canApproveFinance(await requireUser())) return { error: "Permission denied" };
+  const files = await storeFiles(fd);
+  if (typeof files === "string") return { error: files };
+  return run(async (u, l, vi) => {
+    const entries = await loadVendorEntries();
+    if (!entries) throw new Refused(l("Cơ sở dữ liệu chưa có bảng sổ công nợ", "The vendor ledger table hasn't been added to this database yet"));
+    const type = text(fd.get("type"), 10),
+      kind = type === "OPENING" ? "OPENING" : type === "REFUND" ? "REFUND" : "ADJUST",
+      date = text(fd.get("date"), 10),
+      note = text(fd.get("note"), 500),
+      jobId = text(fd.get("jobId"), 60),
+      amount = Number(text(fd.get("amount"), 30).replace(/\D/g, ""));
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) throw new Refused(l("Chọn ngày", "Choose the date"));
+    if (!(amount > 0) || amount > 1e12) throw new Refused(l("Nhập số tiền", "Enter an amount"));
+    if (kind !== "OPENING" && !note) throw new Refused(l("Nhập lý do", "Give the reason"));
+    if (jobId && !(await portfolio(u)).some((j) => j.id === jobId)) throw new Refused(l("Ref không hợp lệ", "Invalid Ref"));
+    const v = (await loadVendors())?.find((x) => x.id === accountId),
+      party = v?.name ?? (await loadPayables(u, vi)).accounts.find((a) => a.id === accountId)?.name;
+    if (!party) throw new Refused(l("Không tìm thấy vendor này", "This vendor wasn't found"));
+    if (kind === "OPENING" && entries.some((e) => e.kind === "OPENING" && e.vendor === accountId)) throw new Refused(l("Vendor này đã có công nợ từ kỳ trước. Xóa khoản cũ trước khi nhập lại.", "This vendor already has a balance brought forward. Remove it before entering a new one."));
+    const less = kind === "REFUND" || type === "LESS",
+      [row] = await db.insert(t.vendorEntries).values({ vendor: accountId, party, kind, date, amountVnd: less ? -amount : amount, jobId: jobId || null, note: note || null, createdById: u.id }).returning({ id: t.vendorEntries.id });
+    if (files.length) await db.insert(t.ledgerFiles).values(files.map((f) => ({ ...f, owner: "ent:" + row.id, uploadedById: u.id })));
+    await audit(u.id, "vendor.entry", "Payment", `${party}; ${ENTRY[kind][0]}; ${date}; ${cash(less ? -amount : amount, "VND")}${note ? "; " + note : ""}`, row.id);
+  });
+}
+
+export async function removeVendorEntry(id: string): Promise<Result> {
+  return run(async (u, l) => {
+    const e = (await loadVendorEntries())?.find((x) => x.id === id);
+    if (!e) throw new Refused(l("Khoản này đã được xóa", "This is already gone"));
+    if ((await paidOn("ent", e.id)).length) throw new Refused(l("Khoản này đã có thanh toán. Xóa thanh toán trước.", "This already has a payment. Remove the payment first."));
+    await db.update(t.vendorEntries).set({ deletedAt: new Date() }).where(eq(t.vendorEntries.id, e.id));
+    await audit(u.id, "vendor.entry.delete", "Payment", `${e.party}; ${ENTRY[e.kind][0]}; ${e.date}; ${cash(e.amountVnd, "VND")}`, e.id);
   });
 }
 

@@ -41,7 +41,7 @@ export async function vendorNames(): Promise<{ list: { name: string; hint: strin
   const u = await requireUser();
   const all = await loadVendors();
   return {
-    list: (all ?? []).filter((v) => v.active).map((v) => ({ name: vendorLabel(v), hint: [v.code, v.category].filter(Boolean).join(" · "), names: vendorNamesOf(v) })),
+    list: (all ?? []).filter((v) => v.active).map((v) => ({ name: vendorLabel(v), hint: [v.code, v.category].filter(Boolean).join(" · "), names: [...vendorNamesOf(v), nameKey(v.code)] })),
     canAdd: !!all && canEditVendors(u),
   };
 }

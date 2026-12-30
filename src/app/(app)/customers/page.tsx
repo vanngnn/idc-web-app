@@ -7,6 +7,7 @@ import {
   canViewOtherServices,
 } from "@/lib/auth";
 import { getT } from "@/lib/i18n-server";
+import { customerCodes, usedRefCodes } from "@/lib/refCodes";
 import { parseYear } from "@/lib/config";
 import { CustomerRowActions, CustomerToolbar } from "./CustomerUI";
 import { createdIn, fmtDay, parseSort, sortByCreated } from "@/lib/dates";
@@ -32,6 +33,7 @@ export default async function CustomersPage({
   const canEdit = canEditOtherServices(user);
 
   const vi = lang === "vi";
+  const [refs, used] = await Promise.all([customerCodes(), usedRefCodes()]);
   const sort = parseSort(sp.sort);
   const filtered = (await db
       .select()
@@ -46,7 +48,7 @@ export default async function CustomersPage({
     .filter(
       (c) =>
         !q ||
-        `${c.code ?? ""} ${c.name} ${c.shortName}`.toLowerCase().includes(q),
+        `${refs.get(c.id)?.code ?? ""} ${c.name} ${c.shortName}`.toLowerCase().includes(q),
     )
     .filter((c) => createdIn(c.createdAt, sp.from, sp.to));
   const rows = sortByCreated(filtered, sort, (c) => c.createdAt);
@@ -123,12 +125,12 @@ export default async function CustomersPage({
                     </span>
                   )}
                 </td>
-                <td>{c.shortName}</td>
+                <td className="font-medium">{refs.get(c.id)?.code || "—"}</td>
                 <td className="whitespace-nowrap tabular-nums">{fmtDay(c.createdAt)}</td>
                 <td className="max-w-xs truncate">{c.note || "—"}</td>
                 {canEdit && (
                   <td>
-                    <CustomerRowActions lang={lang} customer={c} />
+                    <CustomerRowActions lang={lang} customer={{ ...c, refCode: refs.get(c.id)?.code, refLocked: !!refs.get(c.id)?.saved && used.has(refs.get(c.id)!.code) }} />
                   </td>
                 )}
               </tr>

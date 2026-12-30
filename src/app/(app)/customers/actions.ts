@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, eq, ne } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db, t, first, one } from "@/db";
 import {
   requireUser,
@@ -11,6 +11,8 @@ import {
 import { audit, diff } from "@/lib/audit";
 import { str } from "@/lib/format";
 import { getT } from "@/lib/i18n-server";
+import { tidyRefCode } from "@/lib/refCode";
+import { refCodeProblem, storeRefCode } from "@/lib/refCodes";
 
 export type ActionResult = { ok?: boolean; error?: string; message?: string };
 
@@ -25,30 +27,22 @@ export async function saveCustomer(
   fd: FormData,
 ): Promise<ActionResult> {
   const user = await requireEditor();
-  const { t: tr } = await getT();
+  const { t: tr, lang } = await getT();
   const id = str(fd.get("id"));
   const name = str(fd.get("name"));
   if (!name) return { error: tr("err.required") };
-  const code = str(fd.get("code"));
-  if (code) {
-    const clash = (await first(db
-          .select({ id: t.customers.id })
-          .from(t.customers)
-          .where(
-            id
-              ? and(eq(t.customers.code, code), ne(t.customers.id, id))
-              : eq(t.customers.code, code),
-          )));
-    if (clash) return { error: tr("err.codeTaken") };
-  }
+  // checked before anything is written
+  const letters = tidyRefCode(str(fd.get("refCode"))),
+    problem = letters && (await refCodeProblem(letters, id, lang === "vi"));
+  if (problem) return { error: problem };
   const values = {
-    code,
     name,
     contact: str(fd.get("contact")),
     address: str(fd.get("address")),
     shortName: str(fd.get("shortName")) ?? name,
     note: str(fd.get("note")),
   };
+  let savedId = id ?? "";
   if (id) {
     const before = (await first(db
           .select()
@@ -63,7 +57,6 @@ export async function saveCustomer(
             [
               name,
               diff(before, values, [
-                "code",
                 "name",
                 "shortName",
                 "contact",
@@ -80,8 +73,10 @@ export async function saveCustomer(
           .insert(t.customers)
           .values({ ...values, createdById: user.id })
           .returning({ id: t.customers.id })));
+    savedId = row.id;
     (await audit(user.id, "customer.create", "Customer", name, row.id));
   }
+  if (letters) await storeRefCode(savedId, letters);
   revalidatePath("/customers");
   return { ok: true };
 }

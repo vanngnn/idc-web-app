@@ -13,13 +13,14 @@ export const VENDOR_GROUPS: [value: string, en: string][] = [
 ];
 export const groupLabel = (g: string | null, vi: boolean) => (!g ? (vi ? "Chưa phân loại" : "No group") : vi ? g : (VENDOR_GROUPS.find((x) => x[0] === g)?.[1] ?? g));
 
-type Named = { name: string; shortName: string | null; aliases: string | null };
+type Named = { code?: string; name: string; shortName: string | null; aliases: string | null };
 /** The name other modules show and store. */
 export const vendorLabel = (v: Named) => v.shortName || v.name;
 export const vendorNamesOf = (v: Named) => [v.name, v.shortName ?? "", ...(v.aliases ?? "").split("\n")].map(nameKey).filter(Boolean);
 export function findVendor<T extends Named>(list: T[], text: string | null | undefined): T | undefined {
   const k = nameKey(text ?? "");
-  return k ? list.find((v) => vendorNamesOf(v).includes(k)) : undefined;
+  // a code only counts when no vendor goes by that name
+  return k ? (list.find((v) => vendorNamesOf(v).includes(k)) ?? list.find((v) => nameKey(v.code ?? "") === k)) : undefined;
 }
 
 export type Contact = { id: string; name: string; role: string; phone: string; email: string };

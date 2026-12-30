@@ -11,43 +11,44 @@ export const needsRef = (t: Template) => t !== "OTHER";
 
 type Text = [vi: string, en: string];
 export type Field = { key: string; name: Text };
-type Def = { tab: string; title: string; info: (Field & { hint?: Text; required?: boolean })[]; groups: { name: Text; fields: Field[] }[] };
+type Def = { tab: string; title: string; info: (Field & { hint?: Text; required?: boolean; /** explains the extra costs to accounting; asked after the amounts */ account?: boolean })[]; groups: { name: Text; fields: Field[] }[] };
 
-const EXTRA = { name: ["Chi phí khác", "Other costs"] as Text, fields: [{ key: "extra", name: ["CP phát sinh", "Extra costs"] as Text }] };
+const EXTRA = { name: ["Chi phí phát sinh", "Extra costs"] as Text, fields: [{ key: "extra", name: ["CP phát sinh", "Extra costs"] as Text }] };
 const f = (key: string, vi: string, en: string): Field => ({ key, name: [vi, en] });
+const ACCOUNT = { ...f("accountNote", "Ghi chú (Account)", "Note (Account)"), account: true, hint: ["CP phát sinh cho việc gì, số HĐ. VD: Xăng xe (HĐ. 715851)", "What the extra cost was for, invoice no."] as Text };
 
 export const TEMPLATE: Record<Template, Def> = {
   AGY: {
     tab: "Agency",
     title: "Agency",
-    info: [{ ...f("procedure", "Thủ tục", "Procedure"), hint: ["Nội dung thủ tục", "What was handled"] }],
+    info: [{ ...f("procedure", "Thủ tục", "Procedure"), hint: ["VD: Nhập cảnh cảng, Xuất cảnh cảng, Kiểm dịch", "E.g. port entry, port exit, quarantine"] }, ACCOUNT],
     groups: [{ name: ["Thủ tục hiện trường", "On-site formalities"], fields: [f("ctp", "CTP", "Travel allowance (CTP)"), f("site", "Chi phí", "On-site cost")] }, EXTRA],
   },
   CC: {
     tab: "Crew Change",
     title: "Crew Change",
-    info: [f("area", "KV", "Area"), f("agent", "Đại lý", "Agent"), f("on", "ON", "ON"), f("off", "OFF", "OFF"), f("offDns", "OFF VS DNS", "OFF VS DNS")],
+    info: [f("area", "KV", "Area"), f("agent", "Đại lý", "Agent"), f("on", "ON", "ON"), f("off", "OFF", "OFF"), f("offDns", "OFF VS DNS", "OFF VS DNS"), ACCOUNT],
     groups: [
       { name: ["Công văn & dấu", "Letters & stamps"], fields: [f("letterBp", "Công văn BP", "Border guard letter"), f("letterCv", "Công văn CV", "Port authority letter"), f("stampOut", "Dấu xuất", "Exit stamps"), f("stampIn", "Dấu nhập", "Entry stamps")] },
-      { name: ["Hiện trường", "On site"], fields: [f("ctp", "CTP", "Travel allowance (CTP)"), f("portBp", "BP cảng", "Port border guard"), f("meals", "Ăn uống TV", "Crew meals")] },
+      { name: ["Hiện trường", "On site"], fields: [f("ctp", "CTP", "Travel allowance (CTP)"), f("transfer", "Đưa đón", "Transfers"), f("hotel", "Khách sạn", "Hotel"), f("portBp", "BP cảng", "Port border guard"), f("meals", "Ăn uống TV", "Crew meals")] },
       EXTRA,
     ],
   },
   SPP: {
     tab: "Spare Parts",
     title: "Spare Parts",
-    info: [f("port", "Cảng", "Port")],
+    info: [f("port", "Cảng", "Port"), ACCOUNT],
     groups: [
       { name: ["Hải quan & kho", "Customs & storage"], fields: [f("hqTk", "HQ TK", "Customs TK"), f("hqKh", "HQ KH", "Customs KH"), f("hqIn", "HQ GS nhập", "Customs supervision, in"), f("storage", "Lưu kho", "Storage"), f("hqOut", "HQ GS xuất", "Customs supervision, out")] },
-      { name: ["Cảng & hiện trường", "Port & on site"], fields: [f("portFee", "Cảng phí", "Port fees"), f("ctp", "CTP", "Travel allowance (CTP)"), f("portBp", "BP cảng", "Port border guard")] },
+      { name: ["Cảng & hiện trường", "Port & on site"], fields: [f("transport", "Vận chuyển", "Transport"), f("handover", "Giao nhận", "Handover"), f("portFee", "Cảng phí", "Port fees"), f("ctp", "CTP", "Travel allowance (CTP)"), f("portBp", "BP cảng", "Port border guard")] },
       EXTRA,
     ],
   },
   DN: {
     tab: "Dunnage",
     title: "Dunnage",
-    info: [f("boatRef", "Ref đò", "Boat ref"), f("position", "Vị trí tàu", "Vessel position")],
-    groups: [{ name: ["Chi phí", "Costs"], fields: [f("borderGuard", "Biên phòng", "Border guard"), f("crane", "Móc cẩu", "Crane hook"), f("other", "Khác", "Other")] }],
+    info: [f("boatRef", "Ref đò", "Boat ref"), f("position", "Vị trí tàu", "Vessel position"), ACCOUNT],
+    groups: [{ name: ["Hiện trường", "On site"], fields: [f("borderGuard", "Biên phòng", "Border guard"), f("crane", "Móc cẩu", "Crane hook")] }, { name: EXTRA.name, fields: [f("other", "CP phát sinh", "Extra costs")] }],
   },
   OTHER: {
     tab: "Chi phí khác",

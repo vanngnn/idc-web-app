@@ -54,7 +54,7 @@ export default async function Profitability({ searchParams }: { searchParams: Pr
         <FilterButtons vi={vi} filterLabel={l("Lọc", "Filter")} resetHref={query.size ? "/profitability" : undefined} />
       </form>
       <div className="card !p-0"><ProfitTable rows={rows} total={total} vi={vi} /></div>
-      <p className="muted">{l("Bấm vào mã AGY để xem từng dịch vụ.", "Click an AGY job to see each service.")}</p>
+      <p className="muted">{l("Mỗi Ref là một hồ sơ độc lập.", "Every Ref is a job of its own.")}</p>
     </div>
   );
 }

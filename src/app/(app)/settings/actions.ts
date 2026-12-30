@@ -2,10 +2,11 @@
 
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
-import { and, eq, ne } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db, t, first } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/audit";
+import { endSessions } from "@/lib/devices";
 import { str } from "@/lib/format";
 import { getT } from "@/lib/i18n-server";
 import { validPassword } from "@/lib/password";
@@ -19,36 +20,16 @@ export async function updateProfile(
 ): Promise<Result> {
   const user = await requireUser();
   const { t: tr } = await getT();
-  const username = str(fd.get("username"));
-  const fullName = str(fd.get("fullName"));
+  const username = str(fd.get("username"))?.slice(0, 60);
+  const fullName = str(fd.get("fullName"))?.slice(0, 100);
   if (!username || !fullName) return { error: tr("err.required") };
-  const clash = (await first(db
-      .select({ id: t.users.id })
-      .from(t.users)
-      .where(and(eq(t.users.username, username), ne(t.users.id, user.id)))));
-  if (clash || signInClash(username, await db.select({ id: t.users.id, username: t.users.username }).from(t.users), user.id))
-    return { error: tr("err.usernameTaken") };
   if (username !== user.username) {
-    const row = await first(db.select({ authId: t.users.authId }).from(t.users).where(eq(t.users.id, user.id)));
-    if (row?.authId) await renameAuthUser(row.authId, username);
+    const all = await db.select({ id: t.users.id, username: t.users.username }).from(t.users);
+    if (all.some((x) => x.id !== user.id && x.username === username) || signInClash(username, all, user.id)) return { error: tr("err.usernameTaken") };
+    await renameAuthUser(user.authId, username);
   }
-  await db.update(t.users)
-        .set({ username, fullName, email: str(fd.get("email")) })
-        .where(eq(t.users.id, user.id));
-  (await cookies()).set("alerts_" + user.id, fd.has("alerts") ? "on" : "off", {
-    path: "/",
-    maxAge: 31536000,
-    sameSite: "lax",
-  });
-  (await audit(
-        user.id,
-        "user.update",
-        "User",
-        username === user.username
-          ? null
-          : `username: ${user.username} -> ${username}`,
-        user.id,
-      ));
+  await db.update(t.users).set({ username, fullName, email: str(fd.get("email"))?.slice(0, 200) ?? null }).where(eq(t.users.id, user.id));
+  await audit(user.id, "user.update", "User", username === user.username ? null : `username: ${user.username} -> ${username}`, user.id);
   revalidatePath("/", "layout");
   return { ok: true };
 }
@@ -73,5 +54,22 @@ export async function changePassword(
         .where(eq(t.users.id, user.id));
   (await audit(user.id, "password.change", "User", null, user.id));
   revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+/** Whether the deadline count shows in the sidebar, on this browser. */
+export async function setAlerts(on: boolean) {
+  const user = await requireUser();
+  (await cookies()).set("alerts_" + user.id, on ? "on" : "off", { path: "/", maxAge: 31536000, sameSite: "lax" });
+}
+
+/** Ends one of this person's other sign-ins, or all of them. */
+export async function signOutDevices(id?: string): Promise<Result> {
+  const user = await requireUser();
+  const { lang } = await getT();
+  const n = await endSessions(user.id, user.authId, user.sessionId, id ? String(id) : undefined);
+  if (!n) return { error: lang === "vi" ? "Thiết bị này đã đăng xuất. Tải lại trang." : "That device is already signed out. Reload the page." };
+  await audit(user.id, "session.end", "User", `${n}`, user.id);
+  revalidatePath("/settings");
   return { ok: true };
 }

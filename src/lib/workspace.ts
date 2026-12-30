@@ -17,6 +17,12 @@ export const serviceHref = (code: string) =>
 export const serviceBySlug = (slug: string) =>
   (Object.keys(slugs) as Service[]).find((c) => slugs[c] === slug);
 export const codes = Object.keys(services) as Service[];
+/** Services done for a customer directly. Each job is numbered per customer (LP27-001) and belongs to no AGY. */
+export const DIRECT = ["CC", "DN", "SPP"] as const satisfies readonly Service[];
+export type DirectService = (typeof DIRECT)[number];
+export const isDirectService = (s: string | null | undefined): s is DirectService => DIRECT.includes(s as DirectService);
+/** A customer's own job, unlike older service records kept under an AGY. */
+export const isDirect = (j: { service: string | null; masterId: string | null }) => isDirectService(j.service) && !j.masterId;
 export function serviceName(code: string | null, lang: string) {
   return (
     (
@@ -39,6 +45,8 @@ export const titles: Record<string, [string, string]> = {
   customers: ["Khách hàng", "Clients"],
   operations: ["Quản lý nghiệp vụ", "Operations"],
   jobs: ["Tất cả hồ sơ", "All Jobs"],
+  "client-services": ["Dịch vụ khách hàng", "Client services"],
+  dispatch: ["Điều phối", "Coordination"],
   services: ["Dịch vụ", "Services"],
   schedule: ["Lịch nghiệp vụ", "Operations Schedule"],
   cars: ["Lịch xe", "Car schedule"],
@@ -60,6 +68,8 @@ export const titles: Record<string, [string, string]> = {
   invoices: ["Hóa đơn", "Invoices"],
   receivable: ["Phải thu", "Accounts Receivable"],
   payable: ["Phải trả", "Accounts Payable"],
+  "payable/staff": ["Nhân viên", "Employees"],
+  "payable/vendors": ["Vendor", "Vendors"],
   expenses: ["Tất cả chi phí", "All expenses"],
   "job-finance": ["Tài chính theo hồ sơ", "Job finance"],
   receipts: ["Chứng từ & Biên lai", "Receipts & documents"],
@@ -77,7 +87,7 @@ export const titles: Record<string, [string, string]> = {
   "admin/departments": ["Phòng ban", "Departments"],
   "admin/configuration": ["Cấu hình hệ thống", "System configuration"],
   "admin/audit-log": ["Nhật ký hoạt động", "Activity log"],
-  settings: ["Cài đặt", "Settings"],
+  settings: ["Cài đặt cá nhân", "Personal settings"],
   search: ["Tìm kiếm", "Search"],
   activity: ["Hoạt động", "Activity"],
 };

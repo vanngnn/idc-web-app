@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { ChevronDown, Plus, Search } from "lucide-react";
 import { quickCreateCustomer } from "@/actions/agy";
+import { tidyRefCode } from "@/lib/refCode";
 import type { Option } from "./JobForm";
 
 /**
@@ -16,13 +17,17 @@ export function ClientPicker({
   onChange,
   vi,
   required,
+  className = "input",
 }: {
   name?: string;
   customers: Option[];
   value: string;
-  onChange: (id: string) => void;
+  /** `code`: given to a client added here */
+  onChange: (id: string, name?: string, code?: string) => void;
   vi: boolean;
   required?: boolean;
+  /** look of the closed box */
+  className?: string;
 }) {
   const [customers, setCustomers] = useState(initial);
   const [open, setOpen] = useState(false);
@@ -56,7 +61,7 @@ export function ClientPicker({
       const r = await quickCreateCustomer(draft.name, draft.shortName, draft.code);
       if (r.error || !r.customer) return setError(r.error ?? "Error");
       setCustomers((cs) => [...cs, r.customer!].sort((a, b) => a.name.localeCompare(b.name)));
-      onChange(r.customer.id);
+      onChange(r.customer.id, r.customer.name, r.customer.code);
       setAdding(false);
       setOpen(false);
       setDraft({ name: "", shortName: "", code: "" });
@@ -69,7 +74,7 @@ export function ClientPicker({
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
-        className="input flex items-center justify-between text-left"
+        className={`flex items-center justify-between text-left ${className}`}
         onClick={() => setOpen((o) => !o)}
       >
         <span className={selected ? "" : "text-slate-400"}>
@@ -93,7 +98,7 @@ export function ClientPicker({
                     if (e.key === "Enter") {
                       e.preventDefault();
                       if (shown[0]) {
-                        onChange(shown[0].id);
+                        onChange(shown[0].id, shown[0].name);
                         setOpen(false);
                       }
                     }
@@ -111,7 +116,7 @@ export function ClientPicker({
                       aria-selected={c.id === value}
                       className={`w-full px-3 py-1.5 text-left hover:bg-slate-100 dark:hover:bg-slate-800 ${c.id === value ? "font-semibold text-sky-700 dark:text-sky-400" : ""}`}
                       onClick={() => {
-                        onChange(c.id);
+                        onChange(c.id, c.name);
                         setOpen(false);
                         setQ("");
                       }}
@@ -154,9 +159,10 @@ export function ClientPicker({
                 />
                 <input
                   className="input"
-                  placeholder={vi ? "Mã" : "Code"}
+                  placeholder={vi ? "Mã (LP)" : "Code (LP)"}
+                  maxLength={6}
                   value={draft.code}
-                  onChange={(e) => setDraft({ ...draft, code: e.target.value })}
+                  onChange={(e) => setDraft({ ...draft, code: tidyRefCode(e.target.value) })}
                 />
               </div>
               {error && <p className="error">{error}</p>}

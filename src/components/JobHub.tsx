@@ -12,7 +12,10 @@ import { JobFormButton } from "./JobForm";
 import { TaskFormButton } from "./TaskForm";
 import { TaskList } from "./TaskList";
 import { portfolio, financeAccess, type Job } from "@/lib/portfolio";
-import { nextJobCode, yearOfCode } from "@/lib/numbering";
+import { yearOfCode } from "@/lib/numbering";
+import { loadRefCodes } from "@/lib/refCodes";
+import { jobContent } from "@/lib/jobContent";
+import { JobStatusBadge, ServiceTag } from "./Badges";
 import {
   details,
   detailValues,
@@ -21,6 +24,9 @@ import {
   slugs,
   services,
   active,
+  isDirect,
+  label,
+  serviceHref,
   hasAgency,
   hasItems,
   itemFields,
@@ -36,7 +42,7 @@ import { AddAgencyButton } from "./AddAgency";
 import { RecordStamp } from "./RecordStamp";
 import { JobFinance } from "./JobFinance";
 import { JobDocuments } from "./JobDocuments";
-import { SERVICE_TABS, ServiceHeader, VoyageHeader, type ServiceCard } from "./ServiceHeader";
+import { SERVICE_TABS, directTabs, ServiceHeader, VoyageHeader, type ServiceCard } from "./ServiceHeader";
 import { DunnagePanel } from "./DunnagePanel";
 import { boatStock } from "@/lib/stockServer";
 import { deliveriesOf, fulfilment, materialsOf, sortDeliveries } from "@/lib/dunnage";
@@ -45,7 +51,7 @@ import { loadFleetUse } from "@/lib/carsServer";
 import { INVOICE_FOLDER, hidePersonal, withoutLostFiles } from "@/lib/crew";
 import { CrewInvoices } from "./crew/CrewInvoices";
 import { crewInvoices, hasTrip, openTrip } from "@/lib/tripServer";
-import { jobPath, ordersOf } from "@/lib/jobPath";
+import { isHub, jobPath, ordersOf } from "@/lib/jobPath";
 import { TripTab } from "./trip/TripTab";
 const money = (n: number, currency: string) => (currency === "USD" ? "USD " + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : n.toLocaleString("vi-VN") + " ₫");
 
@@ -62,29 +68,26 @@ export async function JobHub({
   j: Job;
   tab?: string;
   sp?: Record<string, string | undefined>;
-  /** the voyage page itself, instead of one of its services */
+  /** the page of cards of an older voyage, instead of one of its services */
   hub?: boolean;
 }) {
   const cc = j.service === "CC",
     dn = j.service === "DN",
-    tabs = (SERVICE_TABS[j.service as Service] ?? SERVICE_TABS.AGY).filter(([k]) => cc || (k !== "trip" && k !== "invoices") || hasTrip(u, j)),
+    direct = isDirect(j),
+    tabs = (direct ? directTabs(j.service as Service) : (SERVICE_TABS[j.service as Service] ?? SERVICE_TABS.AGY)).filter(([k]) => cc || (k !== "trip" && k !== "invoices") || hasTrip(u, j)),
     // flights, transport and hotel used to be tabs of their own; a crew change's costs open from Hóa đơn
     wanted = cc && ["flights", "transport", "hotel"].includes(asked) ? "schedule" : asked,
     tab = tabs.some(([k]) => k === wanted) || (cc && wanted === "finance") ? wanted : tabs[0][0];
   const vi = lang === "vi",
     tr = translator(lang),
-    [opts, all, visible, records, calls, fleet, codePreviews] = await Promise.all([
+    [opts, all, visible, records, calls, fleet, refs] = await Promise.all([
       formOptions(u, lang),
       portfolio(u),
       loadVisibleTasks(u),
       db.select().from(t.records),
       db.select().from(t.agencyCalls).then(withRemitted),
       j.service === "AGY" && canViewFleet(u) ? loadFleet() : null,
-      Promise.all(
-        codes
-          .filter((c) => c !== "AGY")
-          .map(async (c) => [c, await nextJobCode(c, yearOfCode(j.code))] as const),
-      ),
+      direct ? loadRefCodes() : null,
     ]),
     parent = all.find((x) => x.id === j.masterId),
     // each service keeps its own tasks and history
@@ -96,7 +99,6 @@ export async function JobHub({
     values = cc ? withoutLostFiles(saved, files.map((f) => f.id)) : saved;
   const listed = hasItems(j.service) ? j.service : null,
     items = listed ? itemsOf(listed, values) : [];
-  const previews = new Map(codePreviews);
   const tasks = visible
       .filter((x) => x.jobId && ids.includes(x.jobId))
       .sort(byDue),
@@ -160,39 +162,21 @@ export async function JobHub({
   const notes = [values.extra, j.note, ...(cc ? [values.transfer, values.papers] : dn ? [values.purchase] : [])].filter(Boolean).join("\n");
   const editJob = (x: Job) =>
     canEditJobDept(u, x.departmentId) && <JobFormButton {...opts} lang={lang} job={x} master={all.find((p) => p.id === x.masterId)} label={tr("c.edit")} />;
-  const master = voyage.service === "AGY" && !voyage.masterId ? voyage : null,
-    ready = !!master && active(master) && !!client;
-  const adder = (c: (typeof codes)[number], text: string) =>
-    ready && canByCode(u, services[c], "FULL") ? (
-      c === "AGY" ? (
-        <AddAgencyButton jobId={master.id} vi={vi} />
-      ) : (
-        <JobFormButton
-          {...opts}
-          lang={lang}
-          job={null}
-          master={master}
-          service={c}
-          preview={previews.get(c) ?? ""}
-          heading={l("Thêm ", "Add ") + serviceName(c, lang) + " · " + master.code}
-          label={text}
-          className="btn btn-sm"
-        />
-      )
-    ) : null;
+  const master = isHub(voyage, all) ? voyage : null;
   const formality = (v?: string) => (v ? l("Đã hoàn thành", "Done") : l("Chưa hoàn thành", "Not done"));
   const cards: ServiceCard[] = !master
     ? []
-    : codes.map((c) => {
-        const orders = c === "AGY" ? (hasAgency(master) ? [master] : []) : ordersOf(all, master.id, c);
-        return {
+    : codes
+        .map((c) => ({
           service: c,
-          orders,
+          orders: c === "AGY" ? (hasAgency(master) ? [master] : []) : ordersOf(all, master.id, c),
           href: `/jobs/${encodeURIComponent(master.code)}/${slugs[c]}`,
-          add: orders.length ? null : adder(c, l("+ Thêm", "+ Add")),
+          add: c === "AGY" && active(master) && client && canByCode(u, "AGENCY", "FULL") ? <AddAgencyButton jobId={master.id} vi={vi} /> : null,
           empty: canByCode(u, services[c], "VIEW") ? l("Chưa có", "Not added") : l("Không có quyền xem", "No access"),
-        };
-      });
+        }))
+        .filter((c) => c.service === "AGY" || c.orders.length);
+  // independent jobs, listed only so the people working on one know about the others
+  const sameVessel = j.vesselName && (direct || j.service === "AGY") ? all.filter((x) => x.id !== j.id && x.masterId !== j.id && nameKey(x.vesselName ?? "") === nameKey(j.vesselName!)).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()) : [];
   const card = cards.find((c) => c.service === j.service);
   // on an AGY opened only for other services, this part is the voyage's general file
   const title = j.service === "AGY" && !hasAgency(j) ? l("Hồ sơ chung", "General") : serviceName(j.service, lang);
@@ -239,11 +223,21 @@ export async function JobHub({
         vesselHref={ship ? "/vessels/" + ship.id : undefined}
         title={title}
         orders={(j.masterId && card ? card.orders : []).map((x) => ({ code: x.code, href: jobPath(x, all), open: x.id === j.id }))}
-        add={j.masterId && card ? adder(card.service, l("+ Thêm đơn mới", "+ Add another")) : null}
+        add={null}
+        trail={
+          direct
+            ? [{ name: label(lang, "client-services"), href: "/client-services" }, { name: client?.name ?? "—", href: `/client-services/${encodeURIComponent(refs?.get(j.customerId) ?? j.customerId)}?year=${yearOfCode(j.code) ?? ""}` }]
+            : j.service === "AGY" && !master ? [{ name: serviceName("AGY", lang), href: serviceHref("AGY") }] : []
+        }
         client={cc ? people[1][1] : undefined}
         facts={cc ? crewFacts() : dn ? dunnageFacts() : j.service === "SPP" ? [...people, ...place] : agencyFacts()}
         notes={j.service === "AGY" ? "" : notes}
-        badge={dn && items.length > 0 && <span className={`pill ${supply[2]}`}>{vi ? supply[0] : supply[1]}</span>}
+        badge={
+          <>
+            {direct && <ServiceTag service={j.service} />}
+            {dn && items.length > 0 && <span className={`pill ${supply[2]}`}>{vi ? supply[0] : supply[1]}</span>}
+          </>
+        }
         tabs={tabs}
         tab={tab}
         editButton={editJob(j)}
@@ -259,6 +253,7 @@ export async function JobHub({
           vi={vi}
           jobId={j.id}
           canEdit={edit}
+          trip={!direct}
           tripHref={parent && hasTrip(u, parent) ? `${jobPath(parent, all, true)}?tab=invoices` : ""}
           files={files
             .filter((f) => f.folder === INVOICE_FOLDER)
@@ -346,6 +341,24 @@ export async function JobHub({
             )}
             {!call && !items.length && !(details[j.service || ""] || []).some(([k]) => values[k]) && <p className="muted sm:col-span-3">{l("Chưa có thông tin chi tiết.", "No details yet.")}</p>}
           </section>
+      )}
+      {tab === tabs[0][0] && sameVessel.length > 0 && (
+        <section className="card !p-0">
+          <h2 className="section-title px-5 pt-4">{l("Ref khác của tàu này", "Other Refs for this vessel")}</h2>
+          <table className="table mt-2">
+            <tbody>
+              {sameVessel.slice(0, 10).map((x) => (
+                <tr key={x.id}>
+                  <td className="whitespace-nowrap"><Link className="link font-semibold" href={jobPath(x, all, true)}>{x.code}</Link></td>
+                  <td><ServiceTag service={x.service} /></td>
+                  <td>{x.customerId === "pending-client" ? "—" : (opts.customers.find((c) => c.id === x.customerId)?.name ?? "—")}</td>
+                  <td className="hidden sm:table-cell">{jobContent(x) || [fmtDate(x.eta), fmtDate(x.etd)].filter(Boolean).join(" – ")}</td>
+                  <td className="text-right"><JobStatusBadge lang={lang} status={x.status} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
       )}
       {tab === "tasks" && (
         <section className="card stack">

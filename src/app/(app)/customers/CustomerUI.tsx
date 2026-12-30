@@ -13,7 +13,6 @@ import {
 
 export type CustomerLite = {
   id: string;
-  code: string | null;
   name: string;
   shortName: string;
   contact?: string | null;
@@ -21,6 +20,10 @@ export type CustomerLite = {
   note: string | null;
   folderName: string | null;
   hidden: boolean;
+  /** letters of its Refs (LP) */
+  refCode?: string;
+  /** already used on a job */
+  refLocked?: boolean;
 };
 
 export function CustomerToolbar({
@@ -107,11 +110,7 @@ export function CustomerForm({
         <input type="hidden" name="id" value={customer?.id ?? ""} />
         <div className="grid gap-3 sm:grid-cols-[120px_1fr]">
           <Field label={t("cus.code")}>
-            <input
-              name="code"
-              defaultValue={customer?.code ?? ""}
-              className="input"
-            />
+            <input name="refCode" defaultValue={customer?.refCode ?? ""} readOnly={customer?.refLocked} maxLength={6} placeholder="LP" className="input uppercase placeholder:normal-case read-only:bg-slate-50 dark:read-only:bg-slate-800" />
           </Field>
           <Field label={t("cus.name")}>
             <input
@@ -122,6 +121,11 @@ export function CustomerForm({
             />
           </Field>
         </div>
+        <p className="help">
+          {customer?.refLocked
+            ? lang === "vi" ? "Đã có hồ sơ dùng mã này nên không đổi được." : "Jobs already use this code, so it can't change."
+            : lang === "vi" ? "Mã đứng đầu số Ref: LP → LP27-001. Để trống thì hệ thống tự đề xuất." : "The code starts every Ref: LP → LP27-001. Leave it empty to have one proposed."}
+        </p>
         <Field label={t("cus.short")}>
           <input
             name="shortName"

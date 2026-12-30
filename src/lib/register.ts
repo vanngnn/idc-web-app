@@ -20,6 +20,8 @@ export type Cost = {
   /** the service it is for; null = the whole voyage, or no job */
   jobId: string | null;
   ref: string;
+  /** AGY takes the voyage's general costs too; empty for overhead */
+  service: string;
   href?: string;
   what: string;
   sub: string;
@@ -56,11 +58,11 @@ export async function loadCosts(u: CurrentUser, vi: boolean): Promise<Cost[]> {
       link: "/expenses/" + e.id,
       noReceipt: !e.files,
     } as const;
-    if (e.overhead || !e.lines.length) out.push({ ...base, key: e.id, masterId: null, jobId: null, ref: l("Chi phí chung", "Overhead"), amount: e.amountVnd });
+    if (e.overhead || !e.lines.length) out.push({ ...base, key: e.id, masterId: null, jobId: null, service: "", ref: l("Chi phí chung", "Overhead"), amount: e.amountVnd });
     else
       e.lines.forEach((x, i) => {
         const id = x.serviceJobId ?? x.masterId;
-        out.push({ ...base, key: e.id + i, masterId: x.masterId, jobId: x.serviceJobId, ref: x.serviceCode ?? x.masterCode, href: byId.has(id) ? "/jobs/" + id : undefined, amount: x.amountVnd });
+        out.push({ ...base, key: e.id + i, masterId: x.masterId, jobId: x.serviceJobId, ref: x.serviceCode ?? x.masterCode, service: byId.get(id)?.service ?? "AGY", href: byId.has(id) ? "/jobs/" + id : undefined, amount: x.amountVnd });
       });
   }
   for (const d of stock?.entries ?? []) {
@@ -74,6 +76,7 @@ export async function loadCosts(u: CurrentUser, vi: boolean): Promise<Cost[]> {
       masterId: j.masterId ?? j.id,
       jobId: j.id,
       ref: j.code,
+      service: j.service ?? "",
       href: "/jobs/" + j.id,
       what: l("Vật tư đã cấp", "Materials supplied"),
       sub: d.lines.map((x) => `${x.qty.toLocaleString("vi-VN")} ${x.unit} ${x.name}`).join(", "),
@@ -87,7 +90,7 @@ export async function loadCosts(u: CurrentUser, vi: boolean): Promise<Cost[]> {
   for (const r of records) {
     const j = byId.get(r.jobId ?? "");
     if (!j || r.kind !== "expense" || r.state !== "approved") continue;
-    out.push({ key: r.id, of: r.id, date: dayOf(r.createdAt), masterId: j.masterId ?? j.id, jobId: j.id, ref: j.code, href: "/jobs/" + j.id, what: r.title, sub: r.note ?? "", group: "VENDOR", who: r.title, amount: r.amount ?? 0, status: "APPROVED" });
+    out.push({ key: r.id, of: r.id, date: dayOf(r.createdAt), masterId: j.masterId ?? j.id, jobId: j.id, ref: j.code, service: j.service ?? "", href: "/jobs/" + j.id, what: r.title, sub: r.note ?? "", group: "VENDOR", who: r.title, amount: r.amount ?? 0, status: "APPROVED" });
   }
   return out.sort((a, b) => b.date.localeCompare(a.date) || a.key.localeCompare(b.key));
 }
@@ -105,7 +108,6 @@ async function loadPrices() {
 }
 
 export type Filter = { tab?: string; from?: string; to?: string; ref?: string; service?: string; status?: string; q?: string };
-/** Services by letter: AGY takes the voyage's general costs too. */
 export function filterCosts(rows: Cost[], f: Filter) {
   const q = (f.q ?? f.ref ?? "").trim().toLowerCase();
   const group = { staff: "STAFF", vendor: "VENDOR", material: "MATERIAL" }[f.tab ?? ""];
@@ -113,7 +115,7 @@ export function filterCosts(rows: Cost[], f: Filter) {
     .filter((c) => (f.status ? c.status === f.status : c.status === "APPROVED" || c.status === "SUBMITTED"))
     .filter((c) => !group || c.group === group)
     .filter((c) => (!f.from || c.date >= f.from) && (!f.to || c.date <= f.to))
-    .filter((c) => !f.service || c.ref.startsWith(f.service))
+    .filter((c) => !f.service || c.service === f.service)
     .filter((c) => !q || [c.ref, c.what, c.sub, c.who].join(" ").toLowerCase().includes(q));
 }
 

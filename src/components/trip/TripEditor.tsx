@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { approveTrip, reopenTrip, saveTrip, submitTrip, type TripResult } from "@/actions/trip";
+import { approveTrip, reopenTrip, saveTrip, submitTrip, tripBalance, type TripResult } from "@/actions/trip";
 import { fmtDate } from "@/lib/format";
-import { SECTIONS, TRIP_STATUS, lineIssues, lineRate, lineTotal, nameVi, needsFx, numerals, show, tripNotices, tripProblems, tripTotals, type Currency, type TripBank, type TripData, type TripJob, type TripRule } from "@/lib/trip";
+import { SECTIONS, TRIP_STATUS, lineIssues, lineRate, lineTotal, nameVi, needsFx, numerals, show, tripNotices, tripProblems, tripTotals, withBalance, type Currency, type TripBank, type TripData, type TripJob, type TripRule } from "@/lib/trip";
 import { GREEN, ORANGE, Pick, RED_TEXT, num, type L } from "../stock/kit";
 import { DeleteButton, HandSection, useRows } from "./HandRows";
 import { caption } from "../ServiceFormParts";
@@ -71,6 +71,15 @@ export function TripEditor({ vi, jobId, start, job, elsewhere, rates: savedRates
     else tab?.close();
   };
 
+  const [fetching, setFetching] = useState(false);
+  const fromBooks = async () => {
+    setFetching(true);
+    setError("");
+    const r = await tripBalance(jobId, d.currency).catch(() => ({ balance: undefined, error: l("Không tải được, thử lại", "Couldn't load, try again") }));
+    setFetching(false);
+    if (!r.balance) return setError(r.error ?? "");
+    setD((o) => withBalance(o, r.balance!));
+  };
   const set = (p: Partial<TripData>) => setD((o) => ({ ...o, ...p }));
   const rows = useRows({ l, jobId, d, rev: saved.rev, elsewhere, rates: savedRates, locked, busy: !!busy, error, setError, step, current });
 
@@ -222,6 +231,7 @@ export function TripEditor({ vi, jobId, start, job, elsewhere, rates: savedRates
             <Row k={`${no.VESSEL}. Vessel Expenses`} v={sums.vessel} />
             <Row k={`${no.AGENCY}. Agency Charges`} v={sums.agency} />
             <Row k={`${no.OUTSTANDING}. Outstanding balance`} v={sums.outstanding} />
+            {!locked && <button type="button" className="link text-xs" disabled={fetching || !!busy} onClick={fromBooks}>{fetching ? l("Đang tải…", "Loading…") : l("Lấy số dư và tiền đã nhận từ Phải thu", "Take the balance and remittances from Receivables")}</button>}
             <Row k="Grand total" v={sums.grand} strong />
             <Row k={`${no.REMITTANCES}. Remittances`} v={sums.remitted} />
             <Row k={sums.balance < 0 ? l("Còn phải trả khách", "Balance in client's favour") : l("Khách còn phải trả", "Balance due to us")} v={Math.abs(sums.balance)} strong />

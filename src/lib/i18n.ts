@@ -218,7 +218,7 @@ const dict = {
   "job.delete": ["Xóa Job", "Delete job"],
   "job.created": ["Ngày tạo", "Created"],
   "js.OPEN": ["Mới mở", "Open"],
-  "js.IN_PROGRESS": ["Đang thực hiện", "In progress"],
+  "js.IN_PROGRESS": ["Đang xử lý", "In progress"],
   "js.DONE": ["Hoàn thành", "Done"],
   "js.CANCELLED": ["Đã hủy", "Cancelled"],
 

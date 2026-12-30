@@ -7,6 +7,7 @@ import { ActionForm } from "./ActionForm";
 import { Modal } from "./Modal";
 import { Pick, RED_TEXT } from "./stock/kit";
 import { deleteJobFile, uploadJobFiles } from "@/actions/finance";
+import { createJobFolder, deleteJobFolder } from "@/actions/folders";
 
 export function UploadToFolder({ jobId, folder, vi }: { jobId: string; folder: string; vi: boolean }) {
   const [state, action, pending] = useActionState(uploadJobFiles, undefined);
@@ -128,5 +129,70 @@ export function UploadDocuments({ jobId, folders, vi }: { jobId: string; folders
         </Modal>
       )}
     </>
+  );
+}
+
+/** "+ Tạo thư mục": an extra folder for this job. */
+export function CreateFolder({ jobId, vi }: { jobId: string; vi: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [error, setError] = useState("");
+  const [pending, start] = useTransition();
+  const router = useRouter();
+  const l = (a: string, b: string) => (vi ? a : b);
+  const save = () =>
+    start(async () => {
+      const r = await createJobFolder(jobId, name).catch(() => ({ ok: false, error: l("Không tạo được, thử lại", "Couldn't create it, try again") }));
+      if (!r.ok) return setError(r.error ?? "");
+      setOpen(false);
+      router.refresh();
+    });
+  return (
+    <>
+      <button type="button" className="btn" onClick={() => { setName(""); setError(""); setOpen(true); }}>
+        + {l("Tạo thư mục", "New folder")}
+      </button>
+      {open && (
+        <Modal title={l("Tạo thư mục", "New folder")} onClose={() => !pending && setOpen(false)}>
+          <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save(); }}>
+            <label className="block">
+              <span className="label">{l("Tên thư mục", "Folder name")}</span>
+              <input autoFocus className="input" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
+            </label>
+            {error && <p role="alert" className={`text-sm ${RED_TEXT}`}>{error}</p>}
+            <div className="flex justify-end">
+              <button className="btn-primary" disabled={pending || !name.trim()}>{pending ? l("Đang lưu…", "Saving…") : l("Tạo thư mục", "Create folder")}</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+/** Inside an added folder that holds nothing. */
+export function DeleteFolder({ jobId, folder, vi }: { jobId: string; folder: string; vi: boolean }) {
+  const [pending, start] = useTransition();
+  const [error, setError] = useState("");
+  const router = useRouter();
+  return (
+    <div>
+      <button
+        type="button"
+        className="btn"
+        disabled={pending}
+        onClick={() =>
+          confirm(vi ? "Xóa thư mục trống này?" : "Delete this empty folder?") &&
+          start(async () => {
+            const r = await deleteJobFolder(jobId, folder).catch(() => ({ ok: false, error: vi ? "Không xóa được, thử lại" : "Couldn't delete it, try again" }));
+            if (r.ok) router.push("?tab=documents");
+            else setError(r.error ?? "");
+          })
+        }
+      >
+        <Trash2 size={15} aria-hidden /> {vi ? "Xóa thư mục" : "Delete folder"}
+      </button>
+      {error && <p role="alert" className={`mt-1 text-sm ${RED_TEXT}`}>{error}</p>}
+    </div>
   );
 }

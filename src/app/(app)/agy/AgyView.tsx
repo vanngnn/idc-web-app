@@ -222,7 +222,7 @@ export function AgyView({
                   <td className="text-right tabular-nums">
                     {fmtMoney(r.payment2Amount, r.currency)}
                     {!!r.remitted && (
-                      <a className="link block whitespace-nowrap text-xs" href="/receivable?tab=remittance" title={lang === "vi" ? "Ghi nhận trong Phải thu" : "Recorded under Accounts receivable"}>
+                      <a className="link block whitespace-nowrap text-xs" href={`/receivable/ref/${encodeURIComponent(r.ref)}`} title={lang === "vi" ? "Ghi nhận trong Phải thu" : "Recorded under Accounts receivable"}>
                         + {fmtMoney(r.remitted, r.currency)}
                       </a>
                     )}

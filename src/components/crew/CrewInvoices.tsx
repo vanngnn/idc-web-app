@@ -14,8 +14,8 @@ const MAX = 25 * 1024 * 1024;
 
 type File_ = { id: string; name: string; at: string; by: string; /** null while it isn't in the Trip Account */ read: CrewInvoice | null };
 
-/** Hóa đơn tab of a crew change: its invoices are read and added to the ship's Trip Account. */
-export function CrewInvoices({ vi, jobId, files, canEdit, tripHref }: { vi: boolean; jobId: string; files: File_[]; canEdit: boolean; /** the voyage's own invoice tab, for people who may see it */ tripHref: string }) {
+/** Files of a crew change. Under an AGY they are read and added to the ship's Trip Account; a customer's own job only keeps them. */
+export function CrewInvoices({ vi, jobId, files, canEdit, trip, tripHref }: { vi: boolean; jobId: string; files: File_[]; canEdit: boolean; trip: boolean; /** the voyage's own invoice tab, for people who may see it */ tripHref: string }) {
   const l: L = (a, b) => (vi ? a : b);
   const router = useRouter();
   const [over, setOver] = useState(false);
@@ -42,6 +42,7 @@ export function CrewInvoices({ vi, jobId, files, canEdit, tripHref }: { vi: bool
         refused.push(up.error ?? lost);
         continue;
       }
+      if (!trip) continue;
       setBusy(l(`Đang đọc ${file.name} (${i + 1}/${list.length})…`, `Reading ${file.name} (${i + 1}/${list.length})…`));
       const { error: why, dropped } = await addCrewInvoice(jobId, up.id).catch((): { error?: string; dropped?: boolean } => ({ error: lost }));
       if (why && dropped) refused.push(why);
@@ -72,7 +73,7 @@ export function CrewInvoices({ vi, jobId, files, canEdit, tripHref }: { vi: bool
   return (
     <section className="card space-y-4">
       <div className="row">
-        <h2 className="section-title">{l("Hóa đơn & Chứng từ", "Invoices & receipts")}</h2>
+        <h2 className="section-title">{trip ? l("Hóa đơn & Chứng từ", "Invoices & receipts") : l("Chứng từ", "Receipts")}</h2>
         {canEdit && <button type="button" className="btn-primary" disabled={!!busy} onClick={() => picker.current?.click()}>+ {l("Tải tệp lên", "Upload files")}</button>}
       </div>
       {canEdit && (
@@ -112,7 +113,7 @@ export function CrewInvoices({ vi, jobId, files, canEdit, tripHref }: { vi: bool
           <thead>
             <tr>
               <th>{l("Tên tệp", "File")}</th>
-              <th className="hidden !text-right sm:table-cell">{l("Số tiền", "Amount")}</th>
+              {trip && <th className="hidden !text-right sm:table-cell">{l("Số tiền", "Amount")}</th>}
               <th className="hidden sm:table-cell">{l("Ngày tải", "Uploaded")}</th>
               <th className="hidden sm:table-cell">{l("Người tải", "Uploaded by")}</th>
               <th />
@@ -131,7 +132,7 @@ export function CrewInvoices({ vi, jobId, files, canEdit, tripHref }: { vi: bool
                         {x.issues.length > 0 && <span className="block">{x.issues.map((t) => l(...t).replace(/\.$/, "")).join(". ")}</span>}
                       </div>
                     ))}
-                    {f.read ? (
+                    {!trip ? null : f.read ? (
                       <span className={`pill ${f.read.some((x) => x.issues.length) ? ORANGE : f.read.length ? GREEN : GREY}`}>
                         {f.read.some((x) => x.issues.length) ? l("Trong Trip Account · cần kiểm tra", "In the Trip Account · to check") : f.read.length ? l("Trong Trip Account", "In the Trip Account") : l("Trip Account bỏ qua", "Left out of the Trip Account")}
                       </span>
@@ -144,7 +145,7 @@ export function CrewInvoices({ vi, jobId, files, canEdit, tripHref }: { vi: bool
                   </div>
                   <div className="muted sm:hidden">{short(f.at)} · {f.by}</div>
                 </td>
-                <td className="hidden whitespace-nowrap text-right tabular-nums sm:table-cell">{f.read?.length === 1 ? f.read[0].amount || "—" : f.read?.length ? l(`${f.read.length} chứng từ`, `${f.read.length} documents`) : "—"}</td>
+                {trip && <td className="hidden whitespace-nowrap text-right tabular-nums sm:table-cell">{f.read?.length === 1 ? f.read[0].amount || "—" : f.read?.length ? l(`${f.read.length} chứng từ`, `${f.read.length} documents`) : "—"}</td>}
                 <td className="hidden whitespace-nowrap tabular-nums sm:table-cell">{short(f.at)}</td>
                 <td className="hidden sm:table-cell">{f.by}</td>
                 <td className="!py-1.5">
@@ -159,10 +160,10 @@ export function CrewInvoices({ vi, jobId, files, canEdit, tripHref }: { vi: bool
           </tbody>
         </table>
       ) : (
-        <p className="muted py-4 text-center">{l("Chưa có hóa đơn nào.", "No invoices yet.")}</p>
+        <p className="muted py-4 text-center">{trip ? l("Chưa có hóa đơn nào.", "No invoices yet.") : l("Chưa có chứng từ nào.", "No receipts yet.")}</p>
       )}
       {tripHref && files.some((f) => f.read) && <p className="text-sm"><Link className="link" href={tripHref}>{l("Kiểm tra trong Trip Account", "Check in the Trip Account")} →</Link></p>}
-      <Link className="link inline-block text-sm" href="?tab=finance">{l("Chi phí và thanh toán của dịch vụ này", "Expenses and payments of this service")} →</Link>
+      <Link className="link inline-block text-sm" href="?tab=finance">{l("Chi phí và thanh toán của hồ sơ này", "Expenses and payments of this job")} →</Link>
     </section>
   );
 }

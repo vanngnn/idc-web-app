@@ -26,7 +26,7 @@ export default async function Advances() {
     .filter((a) => all || a.employeeId === u.id || a.createdById === u.id);
   const rows = await Promise.all(listed.map(async (a) => ({ ...a, b: await advanceBalance(a) })));
   const outstanding = rows.filter((a) => a.status === "ISSUED").reduce((s, a) => s + Math.max(0, a.b.balance), 0);
-  const masters = jobs.filter((j) => j.service === "AGY" && !j.masterId && j.status !== "CANCELLED" && j.status !== "DONE").map((j) => ({ id: j.id, name: `${j.code} · ${j.vesselName}` }));
+  const masters = jobs.filter((j) => !j.masterId && j.status !== "CANCELLED" && j.status !== "DONE").map((j) => ({ id: j.id, name: `${j.code} · ${j.vesselName}` }));
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -52,7 +52,7 @@ export default async function Advances() {
                 <th>{vi ? "Nhân viên" : "Employee"}</th>
                 <th>{vi ? "Ngày đề nghị" : "Requested"}</th>
                 <th>{vi ? "Ngày chi" : "Issued"}</th>
-                <th>AGY</th>
+                <th>Ref</th>
                 <th>{vi ? "Mục đích" : "Purpose"}</th>
                 <th className="text-right">{vi ? "Tạm ứng" : "Advanced"}</th>
                 <th className="text-right">{vi ? "Chi phí đã duyệt" : "Approved expenses"}</th>

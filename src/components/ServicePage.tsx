@@ -19,10 +19,15 @@ import {
   serviceName,
   services,
   hasAgency,
+  DIRECT,
   agencyCreatedAt,
   type Service,
 } from "@/lib/workspace";
+import { AddJob } from "./AddJob";
 import { JobStatusBadge } from "./Badges";
+import { JobFormButton } from "./JobForm";
+import { nextJobCode } from "@/lib/numbering";
+import { refCustomers } from "@/lib/refCodes";
 import { CreatedFilters, FilterButtons, FilterField, filterGrid } from "./CreatedFilters";
 import { createdIn, fmtDay, parseSort, sortByCreated } from "@/lib/dates";
 
@@ -64,19 +69,6 @@ const ref: Column = {
     </Link>
   ),
 };
-const masterCol: Column = {
-  head: ["AGY gốc", "Master AGY"],
-  cell: (j, _v, c) => {
-    const m = c.all.find((x) => x.id === j.masterId);
-    return m ? (
-      <Link className="link whitespace-nowrap" href={jobPath(m, c.all)}>
-        {m.code}
-      </Link>
-    ) : (
-      "—"
-    );
-  },
-};
 const vessel: Column = { head: ["Tàu", "Vessel"], cell: (j) => <span className="whitespace-nowrap font-medium">{j.vesselName || "—"}</span> };
 const client: Column = { head: ["Khách hàng", "Client"], cell: (j, _v, c) => c.customer(j.customerId) };
 const tasksCol: Column = { head: ["Task", "Tasks"], cell: (j, _v, c) => c.taskCount(j.id), className: "text-right tabular-nums" };
@@ -93,12 +85,6 @@ const yearOpts = (jobs: Job[]) =>
     .sort()
     .reverse()
     .map((yy) => ({ id: "20" + yy, name: "20" + yy }));
-const masterOpts = (jobs: Job[], c: Ctx) =>
-  [...new Set(jobs.map((j) => j.masterId).filter(Boolean))]
-    .map((id) => c.all.find((x) => x.id === id))
-    .filter((m): m is Job => !!m)
-    .sort((a, b) => b.code.localeCompare(a.code))
-    .map((m) => ({ id: m.id, name: `${m.code} — ${m.vesselName || m.title}` }));
 const clientOpts = (jobs: Job[], c: Ctx) =>
   [...new Set(jobs.map((j) => j.customerId))]
     .map((id) => ({ id, name: c.customer(id) }))
@@ -117,7 +103,6 @@ const itemOpts = (service: ItemService, key: keyof Item) => (jobs: Job[]) =>
 
 const common = {
   year: { key: "year", kind: "select", label: ["Năm", "Year"], options: yearOpts } as FilterDef,
-  master: { key: "master", kind: "select", label: ["AGY gốc", "Master AGY"], options: masterOpts } as FilterDef,
   client: { key: "client", kind: "select", label: ["Khách hàng", "Client"], options: clientOpts } as FilterDef,
   vessel: { key: "vessel", kind: "text", label: ["Tàu", "Vessel"] } as FilterDef,
 };
@@ -125,7 +110,6 @@ const common = {
 const baseValue = (key: string, j: Job) =>
   ({
     year: "20" + (j.code.match(/(\d{2})-\d+$/)?.[1] ?? ""),
-    master: j.masterId,
     client: j.customerId,
     vessel: j.vesselName,
     person: j.assigneeId,
@@ -137,7 +121,7 @@ const CONFIG: Record<Service, Config> = {
     subtitle: ["Quản lý hồ sơ đại lý tàu", "Manage agency jobs"],
     empty: ["Chưa có hồ sơ đại lý tàu nào", "No agency jobs yet"],
     columns: [
-      { ...ref, head: ["AGY REF", "AGY REF"] },
+      { ...ref, head: ["Ref", "Ref"] },
       vessel,
       client,
       { head: ["Cảng", "Port"], cell: (j) => j.port || "—" },
@@ -178,8 +162,7 @@ const CONFIG: Record<Service, Config> = {
     subtitle: ["Quản lý hồ sơ thay thuyền viên", "Manage crew change records"],
     empty: ["Chưa có hồ sơ thay thuyền viên nào", "No crew change records yet"],
     columns: [
-      { ...ref, head: ["CC REF", "CC REF"] },
-      masterCol,
+      { ...ref, head: ["Ref", "Ref"] },
       vessel,
       client,
       { ...detail("on", ["Lên tàu", "Crew On"]), className: "text-right tabular-nums" },
@@ -194,7 +177,6 @@ const CONFIG: Record<Service, Config> = {
     ],
     filters: [
       common.year,
-      common.master,
       common.client,
       common.vessel,
       { key: "date", kind: "month", label: ["Tháng thay thuyền viên", "Crew change month"] },
@@ -206,8 +188,7 @@ const CONFIG: Record<Service, Config> = {
     subtitle: ["Quản lý hồ sơ chèn lót", "Manage dunnage service records"],
     empty: ["Chưa có hồ sơ chèn lót nào", "No dunnage records yet"],
     columns: [
-      { ...ref, head: ["DN REF", "DN REF"] },
-      masterCol,
+      { ...ref, head: ["Ref", "Ref"] },
       vessel,
       client,
       detail("material", ["Vật liệu", "Material"]),
@@ -219,7 +200,6 @@ const CONFIG: Record<Service, Config> = {
     ],
     filters: [
       common.year,
-      common.master,
       common.client,
       { key: "material", kind: "select", label: ["Loại vật liệu", "Material type"], options: itemOpts("DN", "name") },
       { key: "supplier", kind: "select", label: ["Nhà cung cấp", "Supplier"], options: itemOpts("DN", "supplier") },
@@ -239,8 +219,7 @@ const CONFIG: Record<Service, Config> = {
     subtitle: ["Quản lý hồ sơ phụ tùng", "Manage spare parts records"],
     empty: ["Chưa có hồ sơ phụ tùng nào", "No spare parts records yet"],
     columns: [
-      { ...ref, head: ["SPP REF", "SPP REF"] },
-      masterCol,
+      { ...ref, head: ["Ref", "Ref"] },
       vessel,
       client,
       detail("parts", ["Mô tả phụ tùng", "Part Description"]),
@@ -252,7 +231,6 @@ const CONFIG: Record<Service, Config> = {
     ],
     filters: [
       common.year,
-      common.master,
       common.client,
       { key: "partType", kind: "select", label: ["Loại phụ tùng", "Part type"], options: itemOpts("SPP", "type") },
       { key: "vendor", kind: "select", label: ["Nhà cung cấp", "Supplier"], options: itemOpts("SPP", "supplier") },
@@ -305,6 +283,8 @@ export async function ServicePage({ service, sp }: { service: Service; sp: Servi
 
   // each record's own creation time (the Agency service's, if it was added after the master)
   const createdOf = (j: Job) => (service === "AGY" ? agencyCreatedAt(j) : j.createdAt);
+  // only older AGY jobs have services filed under them
+  if (service === "AGY" && !all.some((j) => j.masterId)) cfg = { ...cfg, columns: cfg.columns.filter((c) => c.head[1] !== "Linked Services") };
   // reached from "Cần xử lý" on the overview: only the jobs whose Trip Account needs work
   const todo = service === "AGY" && (sp.todo === "trip" || sp.todo === "invoices") ? sp.todo : "";
   const work = todo ? await tripTodo(u, all, todayIso()) : null;
@@ -379,8 +359,12 @@ export async function ServicePage({ service, sp }: { service: Service; sp: Servi
       <nav className="text-sm text-slate-500" aria-label="Breadcrumb">
         <Link href="/jobs" className="hover:underline">{label(lang, "operations")}</Link>
         {" / "}
-        <Link href="/services" className="hover:underline">{label(lang, "services")}</Link>
-        {" / "}
+        {service !== "AGY" && (
+          <>
+            <Link href="/client-services" className="hover:underline">{label(lang, "client-services")}</Link>
+            {" / "}
+          </>
+        )}
         <span className="text-slate-700 dark:text-slate-300">{serviceName(service, lang)}</span>
       </nav>
 
@@ -388,13 +372,6 @@ export async function ServicePage({ service, sp }: { service: Service; sp: Servi
         <div>
           <h1 className="h1">{serviceName(service, lang)}</h1>
           <p className="muted">{l(cfg.subtitle)}</p>
-          <p className="mt-1 text-xs text-slate-500">
-            {vi ? "Hồ sơ mới được tạo tại " : "New jobs are created in "}
-            <Link href="/jobs" className="link">{label(lang, "jobs")}</Link>
-            {vi
-              ? " (+ Tạo AGY). Dịch vụ bổ sung được thêm từ hồ sơ AGY gốc."
-              : " (+ Tạo AGY). Extra services are added from the master AGY job."}
-          </p>
         </div>
         <div className="flex flex-wrap gap-2">
           {service === "AGY" && canByCode(u, "AGENCY", "VIEW") && (
@@ -402,6 +379,12 @@ export async function ServicePage({ service, sp }: { service: Service; sp: Servi
               {vi ? "Sổ Trip Account" : "Trip Account ledger"}
             </Link>
           )}
+          {canByCode(u, services[service], "FULL") &&
+            (service === "AGY" ? (
+              <JobFormButton {...opts} job={null} lang={lang} label={vi ? "+ Tạo AGY" : "+ New AGY"} preview={await nextJobCode("AGY")} className="btn-primary" />
+            ) : (
+              <AddJob lang={lang} customers={await refCustomers()} users={opts.users} service={service} services={DIRECT.filter((c) => canByCode(u, services[c], "FULL"))} />
+            ))}
         </div>
       </div>
 
@@ -433,9 +416,7 @@ export async function ServicePage({ service, sp }: { service: Service; sp: Servi
           className="input"
           aria-label={vi ? "Tìm kiếm" : "Search"}
           placeholder={
-            vi
-              ? `Tìm ${service} ref${service === "AGY" ? "" : ", AGY ref"}, tàu…`
-              : `Search ${service} ref${service === "AGY" ? "" : ", AGY ref"}, vessel…`
+            vi ? "Tìm Ref, tàu…" : "Search Ref, vessel…"
           }
         />
         <div className={filterGrid}>
@@ -551,12 +532,6 @@ export async function ServicePage({ service, sp }: { service: Service; sp: Servi
   );
 }
 
-const PILL: Record<string, string> = {
-  CC: "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300",
-  DN: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300",
-  SPP: "bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-300",
-};
-
 /** Populated AGY record card: vessel, client, ETA/ETD, linked services, agent, task progress. */
 function AgyCard({
   j,
@@ -600,18 +575,16 @@ function AgyCard({
           <div className="font-semibold">{fmtDate(j.etd) || "—"}</div>
         </div>
       </div>
-      <div>
+      {kids.length > 0 && <div>
         <div className="mb-1 text-xs text-slate-500">{vi ? "Dịch vụ liên kết" : "Linked services"}</div>
         <div className="flex flex-wrap gap-1">
-          {kids.length
-            ? kids.map((k) => (
-                <Link key={k.id} href={jobPath(k, ctx.all)} className={`pill ${PILL[k.service || ""] ?? "bg-slate-100"}`}>
+          {kids.map((k) => (
+                <Link key={k.id} href={jobPath(k, ctx.all)} className="pill bg-slate-100 dark:bg-slate-800">
                   {k.code}
                 </Link>
-              ))
-            : <span className="text-sm text-slate-400">—</span>}
+              ))}
         </div>
-      </div>
+      </div>}
       <div className="mt-auto flex items-end justify-between gap-3">
         <div className="flex items-center gap-2">
           <span className="grid h-9 w-9 place-items-center rounded-full bg-slate-200 text-sm font-semibold text-slate-700 dark:bg-slate-700 dark:text-slate-200">

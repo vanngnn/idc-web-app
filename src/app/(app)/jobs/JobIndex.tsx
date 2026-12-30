@@ -6,7 +6,9 @@ import { getT } from "@/lib/i18n-server";
 import { fmtDate } from "@/lib/format";
 import { formOptions } from "@/lib/options";
 import { JobFormButton } from "@/components/JobForm";
-import { JobStatusBadge } from "@/components/Badges";
+import { AddJob } from "@/components/AddJob";
+import { JobStatusBadge, ServiceTag } from "@/components/Badges";
+import { refCustomers } from "@/lib/refCodes";
 import { portfolio } from "@/lib/portfolio";
 import {
   active,
@@ -14,6 +16,8 @@ import {
   codes,
   label,
   hasAgency,
+  isDirect,
+  DIRECT,
   type Service,
   services,
 } from "@/lib/workspace";
@@ -37,23 +41,24 @@ export async function JobIndex({ sp }: { sp: Filters }) {
   const u = await requireUser(),
     { lang, t } = await getT(),
     vi = lang === "vi",
-    [opts, all, tasks] = await Promise.all([
+    [opts, all, tasks, refs] = await Promise.all([
       formOptions(u, lang),
       portfolio(u),
       loadVisibleTasks(u),
+      refCustomers(),
     ]);
   const ref = all.find((j) => j.code === sp.ref);
   if (ref) redirect(jobPath(ref, all));
   const q = sp.q?.trim().toLowerCase() || "";
   const listed = all
-    // All Jobs lists master AGY records; the service filter keeps masters that include that service
+    // agency jobs and customers' own jobs; older services filed under an AGY show on its row
     .filter((j) => !j.masterId)
     .filter(
       (j) =>
         !service ||
         (service === "AGY"
           ? hasAgency(j)
-          : all.some((c) => c.masterId === j.id && c.service === service)),
+          : j.service === service || all.some((c) => c.masterId === j.id && c.service === service)),
     )
     .filter(
       (j) =>
@@ -88,6 +93,8 @@ export async function JobIndex({ sp }: { sp: Filters }) {
           {label(lang, "jobs")}{" "}
           <span className="muted">{jobs.length}</span>
         </h1>
+        <div className="flex flex-wrap gap-2">
+        <AddJob lang={lang} customers={refs} customerId={sp.customer && refs.some((c) => c.id === sp.customer) ? sp.customer : ""} users={opts.users} services={DIRECT.filter((c) => canByCode(u, services[c], "FULL"))} />
         {canByCode(u, "AGENCY", "FULL") && (
           <JobFormButton
             {...opts}
@@ -96,9 +103,10 @@ export async function JobIndex({ sp }: { sp: Filters }) {
             initialClient={sp.customer}
             label={vi ? "+ Tạo AGY" : "+ New AGY"}
             preview={(await nextJobCode("AGY"))}
-            allowed={codes.filter((c) => canByCode(u, services[c], "FULL"))}
+            className="btn"
           />
         )}
+        </div>
       </div>
       <form className="card space-y-3">
         <input
@@ -220,15 +228,15 @@ export async function JobIndex({ sp }: { sp: Filters }) {
                       </Link>
                     ) : (
                       family
-                        .filter((c) => c.id !== j.id || hasAgency(j))
+                        .filter((c) => c.id !== j.id || isDirect(c) || hasAgency(j))
                         .map((c) => (
                         <Link
-                          className="pill mr-1 bg-sky-100 text-sky-900"
+                          className="mr-1"
                           key={c.id}
                           href={jobPath(c, all, true)}
                           title={c.code}
                         >
-                          {c.service || "—"}
+                          <ServiceTag service={c.service} />
                         </Link>
                       ))
                     )}

@@ -5,13 +5,14 @@ import { and, eq, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { PDFDocument } from "pdf-lib";
 import { db, t, one } from "@/db";
+import { balanceBefore } from "@/lib/accountsServer";
 import { audit } from "@/lib/audit";
 import { canEditJobDept, requireUser } from "@/lib/auth";
 import { INVOICE_FOLDER } from "@/lib/crew";
 import { canApproveFinance } from "@/lib/financeServer";
 import { getT } from "@/lib/i18n-server";
 import { BUCKETS, TRIP_ACCOUNT_FOLDER, TRIP_DOCS_FOLDER, jobFileKey, readStored, storeJobFile } from "@/lib/storage";
-import { CREW_RULES, DEFAULT_RULES, SECTIONS, bankReady, blankLine, fileUsed, isCounted, placeLines, tripProblems, tripTotals, show, type Currency, type Remittance, type Section, type TripBank, type TripData, type TripLine, type TripRule, type TripStatus } from "@/lib/trip";
+import { CREW_RULES, DEFAULT_RULES, SECTIONS, bankReady, blankLine, fileUsed, isCounted, placeLines, tripProblems, tripTotals, show, type Currency, type Remittance, type TripBalance, type Section, type TripBank, type TripData, type TripLine, type TripRule, type TripStatus } from "@/lib/trip";
 import { pagesToLines } from "@/lib/tripParse";
 import { buildTripPdf } from "@/lib/tripPdf";
 import { pdfPages } from "@/lib/tripRead";
@@ -447,7 +448,7 @@ export async function approveTrip(jobId: string, rev: number): Promise<TripResul
       total = o.data.currency === "USD" ? sums.grand / 100 : sums.grand;
     const r = await db.transaction(async () => {
       const row = await one(db.insert(t.jobFiles).values({ jobId, folder: TRIP_ACCOUNT_FOLDER, fileName: name, storedName: stored, mime: "application/pdf", size: pdf.length, uploadedById: u.id }).returning({ id: t.jobFiles.id }));
-      const version = { no, fileId: row.id, name, at: new Date().toISOString(), preparedBy, approvedBy: u.fullName, grand: sums.grand, balance: sums.balance, currency: o.data.currency, lines: o.data.lines };
+      const version = { no, fileId: row.id, name, at: new Date().toISOString(), preparedBy, approvedBy: u.fullName, grand: sums.grand, balance: sums.balance, currency: o.data.currency, lines: o.data.lines, carried: sums.outstanding, parts: { PORT: sums.port, CARGO: sums.cargo, VESSEL: sums.vessel, AGENCY: sums.agency } };
       const saved = await store(o, l, { ...o.data, versions: [version, ...o.data.versions] }, "APPROVED");
       if (o.ledger) await db.update(t.agencyCalls).set({ tripAccountPdf: stored, ...(ledger ? { tripAccount: total } : {}) }).where(eq(t.agencyCalls.id, o.ledger.id));
       await audit(u.id, "trip.approve", "Job", `${o.j.code} v${no}: ${o.data.currency} ${show(sums.grand, o.data.currency)}${ledger ? `; tripAccount: ${ledger.tripAccount ?? "-"} -> ${total}` : ""}`, jobId);
@@ -456,6 +457,18 @@ export async function approveTrip(jobId: string, rev: number): Promise<TripResul
     revalidatePath("/", "layout");
     return ledger ? r : { ...r, note: l(`Danh sách AGY không có dòng ${o.data.currency} cho hồ sơ này, nên tổng tiền chưa được ghi vào đó.`, `The AGY list has no ${o.data.currency} row for this job, so the total wasn't filled in there.`) };
   });
+}
+
+/** The client's balance before this voyage and the money received for it, as Phải thu has them now. */
+export async function tripBalance(jobId: string, currency: Currency): Promise<{ balance?: TripBalance; error?: string }> {
+  const u = await requireUser();
+  const { lang } = await getT();
+  const l: L = (vi, en) => (lang === "vi" ? vi : en);
+  const o = await openTrip(u, jobId);
+  if (!o || o === "missing" || !o.canEdit) return { error: l("Bạn không có quyền sửa hồ sơ này", "You can't edit this job") };
+  if (!o.j.customerId || o.j.customerId === "pending-client") return { error: l("Hồ sơ AGY chưa có khách hàng", "The AGY job has no customer yet") };
+  const c = currency === "VND" ? "VND" : "USD";
+  return { balance: { currency: c, ...(await balanceBefore(u, o.j.customerId, o.j.code, c)) } };
 }
 
 // ───────── settings (accounting and admin) ─────────

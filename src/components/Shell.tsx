@@ -9,8 +9,6 @@ import {
   Layers,
   Anchor,
   Ship,
-  Package,
-  Wrench,
   CalendarDays,
   CarFront,
   Folder,
@@ -31,19 +29,21 @@ import {
   Settings,
   LogOut,
   PanelLeftClose,
-  UserRoundPen,
+  UserRound,
   HandCoins,
-  Banknote,
+  Wallet,
   ClipboardCheck,
   ClipboardList,
   Warehouse,
   Building2,
   Store,
+  Truck,
+  Users,
   type LucideIcon,
 } from "lucide-react";
 import { Prefs } from "./Prefs";
 import { logout } from "@/app/login/actions";
-import { label, serviceName, serviceHref } from "@/lib/workspace";
+import { isDirectService, label, serviceName, serviceHref } from "@/lib/workspace";
 import type { Lang } from "@/lib/i18n";
 const icons: Record<string, LucideIcon> = {
   dashboard: LayoutDashboard,
@@ -53,11 +53,8 @@ const icons: Record<string, LucideIcon> = {
   vessels: Ship,
   vendors: Store,
   jobs: BriefcaseBusiness,
-  services: Layers,
+  "client-services": Layers,
   agy: Anchor,
-  CC: Ship,
-  DN: Package,
-  SPP: Wrench,
   schedule: CalendarDays,
   cars: CarFront,
   documents: Folder,
@@ -72,12 +69,14 @@ const icons: Record<string, LucideIcon> = {
   employees: Contact,
   receivable: ArrowDownLeft,
   payable: ArrowUpRight,
+  "payable/staff": Users,
+  "payable/vendors": Truck,
   expenses: ReceiptText,
   transactions: ArrowLeftRight,
   profitability: ChartPie,
-  "my-expenses": UserRoundPen,
+  "my-expenses": UserRound,
   reimbursements: HandCoins,
-  advances: Banknote,
+  advances: Wallet,
   "expense-approvals": ClipboardCheck,
   reports: ChartColumn,
   settings: Settings,
@@ -106,6 +105,7 @@ export function Shell({
   approver = false,
   teamApprover = false,
   approvals = 0,
+  reports = 0,
   children,
 }: {
   /** can see Tài chính & Kế toán */
@@ -116,6 +116,8 @@ export function Shell({
   /** department lead or deputy: approves, but doesn't pay */
   teamApprover?: boolean;
   approvals?: number;
+  /** reported transfers waiting for this person */
+  reports?: number;
   lang: Lang;
   theme: string;
   userName: string;
@@ -132,11 +134,16 @@ export function Shell({
     vi = lang === "vi";
   const title = (key: string) => label(lang, key);
   const link = (key: string, code?: string) => {
-    const href = code ? serviceHref(code) : "/" + key;
+    const href = code ? serviceHref(code) : key === "payable/vendors" ? "/payable" : "/" + key;
     const selected =
       path === href ||
+      (key === "payable/vendors" && path.startsWith("/payable/") && !path.startsWith("/payable/staff")) ||
+      (key === "payable/staff" && path.startsWith("/payable/staff/")) ||
+      (key === "my-expenses" && path === "/my-expenses/report") ||
+      (key === "expense-approvals" && path === "/expense-approvals/report") ||
       (key === "agy" && path === "/agy") ||
-      (["jobs", "customers", "owners", "vessels"].includes(key) && path.startsWith(href + "/"));
+      (key === "client-services" && path.startsWith("/operations/services/") && path !== serviceHref("AGY")) ||
+      (["receivable", "transactions", "jobs", "client-services", "customers", "owners", "vessels"].includes(key) && path.startsWith(href + "/"));
     const Icon = icons[key] || Shield;
     return (
       <Link
@@ -156,37 +163,40 @@ export function Shell({
         {key === "notifications" && count > 0 && (
           <span className="ml-auto rounded-full bg-sky-700 px-2">{count}</span>
         )}
+        {key === "transactions" && reports > 0 && (
+          <span className="ml-auto rounded-full bg-amber-500/20 px-2 text-amber-400">{reports}</span>
+        )}
         {key === "expense-approvals" && approvals > 0 && (
-          <span className="ml-auto rounded-full bg-amber-600 px-2">{approvals}</span>
+          <span className="ml-auto rounded-full bg-amber-500/20 px-2 text-amber-400">{approvals}</span>
         )}
       </Link>
     );
   };
+  /** "Phải trả": opens into what is owed to staff and to vendors. */
+  const payable = (
+    <details key="payable" open={path === "/payable" || path.startsWith("/payable/") || undefined} className="group/sub">
+      <summary className={`flex cursor-pointer list-none items-center gap-2 rounded-md px-2 py-[7px] text-[13px] leading-4 text-slate-200 hover:bg-white/10 [&::-webkit-details-marker]:hidden ${path.startsWith("/payable") ? "bg-white/10 font-semibold text-white" : ""}`}>
+        <ArrowUpRight size={15} strokeWidth={1.6} aria-hidden />
+        {title("payable")}
+        <ChevronDown size={14} aria-hidden className="ml-auto transition-transform group-open/sub:rotate-0 -rotate-90" />
+      </summary>
+      <div className="my-1 ml-4 space-y-0.5 border-l border-white/20 pl-2">
+        {link("payable/staff")}
+        {link("payable/vendors")}
+      </div>
+    </details>
+  );
   const group = (name: string, keys: string[]) => (
     <details
       key={name}
-      open={name !== "admin" || path.startsWith("/admin/")}
+      open
       className="mt-3"
     >
       <summary className="flex cursor-pointer items-center justify-between px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
         {title(name)}
         <ChevronDown size={13} />
       </summary>
-      {keys.map((k) =>
-        k === "services" ? (
-          <details open key={k}>
-            <summary className="flex items-center">
-              <div className="flex-1">{link(k)}</div>
-              <ChevronDown size={14} className="mr-2 cursor-pointer" />
-            </summary>
-            <div className="ml-4 border-l border-white/10 pl-1">
-              {allowed.map((c) => link(c === "AGY" ? "agy" : c, c))}
-            </div>
-          </details>
-        ) : (
-          link(k)
-        ),
-      )}
+      {keys.map((k) => (k === "payable" ? payable : link(k, k === "agy" ? "AGY" : undefined)))}
     </details>
   );
   return (
@@ -236,7 +246,14 @@ export function Shell({
         <nav className="min-h-0 flex-1 overflow-y-auto pb-3 [scrollbar-width:thin]">
           {link("dashboard")}
           {link("notifications")}
-          {group("operations", ["jobs", "services", "schedule", "cars", "documents"])}
+          {group("operations", [
+            "jobs",
+            ...(allowed.includes("AGY") ? ["agy"] : []),
+            ...(allowed.some(isDirectService) ? ["client-services"] : []),
+            "allocation",
+          ])}
+          <hr className="mt-3 border-white/15" />
+          {group("dispatch", ["schedule", "cars", "documents"])}
           {(clients || allowed.includes("AGY")) &&
             group("clients", [
               ...(clients ? ["customers"] : []),
@@ -252,24 +269,21 @@ export function Shell({
               "inventory/materials",
             ])}
           {group("taskGroup", ["tasks"])}
-          {group("team", ["allocation", "workload", "employees"])}
+          {group("team", ["workload", "employees"])}
           {finance && group("accounts", ["receivable", "payable", "expenses", "transactions", "profitability"])}
+          {finance && <hr className="mt-3 border-white/15" />}
           {group("staffExpenses", [
             "my-expenses",
+            ...(finance ? [] : ["transactions"]),
             "advances",
             ...(approver || teamApprover ? ["expense-approvals"] : []),
             ...(approver ? ["reimbursements"] : []),
           ])}
           {group("reporting", ["reports"])}
-          {admin &&
-            group("admin", [
-              "admin/users",
-              "admin/departments",
-              "admin/configuration",
-              "admin/audit-log",
-            ])}
+          <hr className="my-3 border-white/15" />
+          {link("settings")}
         </nav>
-        <details className="border-t border-white/15 pt-3">
+        <details className="border-t border-white/15 pt-3" open={path.startsWith("/admin/") || undefined}>
           <summary className="flex cursor-pointer items-center gap-2">
             <span className="grid h-8 w-8 place-items-center rounded-full bg-[#354f6b]">
               {userName[0]}
@@ -280,7 +294,7 @@ export function Shell({
             </span>
             <ChevronDown size={16} />
           </summary>
-          {link("settings")}
+          {admin && <div className="mt-2">{["admin/users", "admin/departments", "admin/configuration", "admin/audit-log"].map((k) => link(k))}</div>}
           <div className="my-2 rounded-lg bg-white p-1 text-slate-900 dark:bg-slate-900 dark:text-white">
             <Prefs lang={lang} theme={theme} />
           </div>

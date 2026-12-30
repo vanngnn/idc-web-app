@@ -55,7 +55,7 @@ export type TripFile = {
   /** was already here when the crew change uploaded the same file, so it stays when that one is deleted */
   kept?: boolean;
 };
-export type TripVersion = { no: number; fileId: string; name: string; at: string; preparedBy: string; approvedBy: string; grand: number; balance: number; /** USD when not said */ currency?: Currency; lines: TripLine[] };
+export type TripVersion = { no: number; fileId: string; name: string; at: string; preparedBy: string; approvedBy: string; grand: number; balance: number; /** USD when not said */ currency?: Currency; lines: TripLine[]; /** cents or đồng: earlier voyages' balance within `grand`, and what this voyage cost by section */ carried?: number; parts?: Record<"PORT" | "CARGO" | "VESSEL" | "AGENCY", number> };
 export type TripData = {
   /** language of the printed page */
   lang: "en" | "vi";
@@ -149,6 +149,15 @@ export function tripTotals(d: TripData) {
   const sub = port + cargo + vessel + agency,
     grand = sub + outstanding;
   return { port, cargo, vessel, agency, sub, outstanding, grand, remitted, balance: grand - remitted };
+}
+
+export type TripBalance = { owed: number; currency: Currency; received: { id: string; date: string; amount: number; currency: Currency }[] };
+/** Fills in what Phải thu says: the balance from before and the money received for this voyage. Rows typed by hand stay. */
+export function withBalance(d: TripData, b: TripBalance): TripData {
+  const mine = (r: Remittance) => b.received.find((x) => x.id === r.id);
+  const kept = d.remittances.filter((r) => !r.id.startsWith("p-") || mine(r) || d.receipts?.[r.id]).map((r) => { const x = mine(r); return x ? { ...r, date: x.date, amount: x.amount, currency: x.currency } : r; });
+  const added = b.received.filter((x) => !kept.some((r) => r.id === x.id || (r.date === x.date && r.amount === x.amount && (r.currency ?? "USD") === x.currency)));
+  return { ...d, outstanding: b.owed || null, outstandingCurrency: b.currency, remittances: [...kept, ...added.map((x) => ({ ...x, note: "" }))] };
 }
 
 /** Is the Trip Account's own rate needed? */

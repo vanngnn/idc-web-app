@@ -3,8 +3,14 @@
 import { useRouter } from "next/navigation";
 import { translator, type Lang } from "@/lib/i18n";
 
-function setCookie(name: string, value: string) {
+export function setCookie(name: string, value: string) {
   document.cookie = `${name}=${value}; path=/; max-age=${60 * 60 * 24 * 365}; samesite=lax`;
+}
+
+/** Remembers the theme and shows it at once. */
+export function showTheme(theme: string) {
+  setCookie("theme", theme);
+  document.documentElement.classList.toggle("dark", theme === "dark" || (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches));
 }
 
 /** Theme selector + VI/EN toggle shown in the header and on the login page. */
@@ -18,12 +24,7 @@ export function Prefs({ lang, theme }: { lang: Lang; theme: string }) {
         className="input min-w-0 w-auto py-1.5"
         defaultValue={theme}
         onChange={(e) => {
-          setCookie("theme", e.target.value);
-          const dark =
-            e.target.value === "dark" ||
-            (e.target.value === "system" &&
-              matchMedia("(prefers-color-scheme: dark)").matches);
-          document.documentElement.classList.toggle("dark", dark);
+          showTheme(e.target.value);
           router.refresh();
         }}
       >

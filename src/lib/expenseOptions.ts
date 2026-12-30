@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { db, t, first } from "@/db";
 import type { CurrentUser } from "./auth";
 import { portfolio } from "./portfolio";
-import { hasAgency, serviceName } from "./workspace";
+import { hasAgency, isDirect, serviceName } from "./workspace";
 import { advanceBalance, canApproveFinance } from "./financeServer";
 import { getActiveUsers } from "./data";
 import type { Lang } from "./i18n";
@@ -13,6 +13,8 @@ export type MasterTarget = {
   code: string;
   vessel: string;
   client: string;
+  /** a customer's own job: charged as a whole */
+  direct: boolean;
   /** selectable services: Agency (the master itself, if requested) and its CC/DN/SPP records */
   services: { id: string; code: string; label: string }[];
 };
@@ -30,13 +32,15 @@ export async function expenseFormData(u: CurrentUser, lang: Lang): Promise<Expen
   const all = (await portfolio(u));
   const customers = new Map((await db.select().from(t.customers)).map((c) => [c.id, c.shortName]));
   const masters = all
-    .filter((j) => j.service === "AGY" && !j.masterId && j.status !== "CANCELLED")
+    .filter((j) => ((j.service === "AGY" && !j.masterId) || isDirect(j)) && j.status !== "CANCELLED")
     .map((m) => ({
       id: m.id,
       code: m.code,
       vessel: m.vesselName || m.title,
       client: m.customerId === "pending-client" ? "" : (customers.get(m.customerId) ?? ""),
+      direct: isDirect(m),
       services: [
+        ...(isDirect(m) ? [{ id: m.id, code: m.code, label: serviceName(m.service, lang) }] : []),
         ...(hasAgency(m) ? [{ id: m.id, code: m.code, label: serviceName("AGY", lang) }] : []),
         ...all
           .filter((c) => c.masterId === m.id && c.status !== "CANCELLED")

@@ -20,6 +20,10 @@ import { vendorFinder } from "@/lib/vendorServer";
 import { VendorName, VendorTitle } from "./VendorInput";
 import { SupplierBills } from "./SupplierBills";
 import { RecordForm } from "./RecordForm";
+import { InvoiceButton } from "./finance/InvoiceForm";
+import { cash } from "@/lib/accounts";
+import { loadInvoiceDetails } from "@/lib/paymentsServer";
+import { loadTripRates } from "@/lib/tripServer";
 
 export async function Ledger({
   jobs,
@@ -38,6 +42,9 @@ export async function Ledger({
     title = (k: string) => label(lang, k),
     opts = (await formOptions(u, lang));
   const find = await vendorFinder(u);
+  const details = await loadInvoiceDetails(),
+    known = details ? await loadTripRates() : {},
+    lastRate = known[Object.keys(known).sort().at(-1) ?? ""];
   const finance = canByCode(u, "ACCOUNTING", "FULL"),
     summary = totals(rows);
   const kinds: Record<string, string[]> = {
@@ -135,6 +142,8 @@ export async function Ledger({
             ? canEditJobDept(u, j.departmentId)
             : j.customerId !== "pending-client",
         );
+        if (kind === "invoice" && details)
+          return choices.length > 0 && <div key={kind}><InvoiceButton vi={lang === "vi"} jobs={choices.map((j) => ({ id: j.id, text: `${j.code} · ${j.title}` }))} today={todayIso()} rate={lastRate} /></div>;
         return (
           choices.length > 0 && (
             <div key={kind} className="card">
@@ -149,7 +158,7 @@ export async function Ledger({
                 {kind === "expense" ? (
                   <VendorTitle vi={lang === "vi"} hint={l("Nhà cung cấp / loại chi phí", "Supplier / category")} />
                 ) : (
-                  <input name="title" required className="input" placeholder={l("Số / tên", "Number / title")} />
+                  <input name="title" required={kind !== "invoice"} className="input" placeholder={kind === "invoice" ? l("Số hóa đơn (để trống: lấy mã Ref)", "Invoice no. (blank: the Ref)") : l("Số / tên", "Number / title")} />
                 )}
                 {kind === "document" ? (
                   <input
@@ -179,7 +188,8 @@ export async function Ledger({
           )}
           {list.map((r) => {
             const job = jobs.find((j) => j.id === r.jobId),
-              remaining = balance(r, rows);
+              remaining = balance(r, rows),
+              usd = details?.get(r.id)?.currency === "USD" ? details.get(r.id)! : null;
             return (
               <article key={r.id} className="space-y-3 py-4 text-sm">
                 <div className="row">
@@ -212,7 +222,8 @@ export async function Ledger({
                   </div>
                   {r.amount && (
                     <div className="text-right font-semibold">
-                      {money(r.amount)}
+                      {usd ? cash(usd.amount, "USD") : money(r.amount)}
+                      {usd && <p className="muted font-normal">≈ {money(r.amount)}</p>}
                       {due(r) && (
                         <p
                           className={
@@ -248,7 +259,8 @@ export async function Ledger({
                     caption={l("Phát hành nội bộ", "Mark issued")}
                   />
                 )}
-                {due(r) && finance && remaining > 0 && (
+                {due(r) && finance && remaining > 0 && usd && <Link className="btn btn-sm" href={`/receivable/pay?${new URLSearchParams({ customer: r.customerId ?? "", cur: "USD", only: "inv:" + r.id })}`}>{l("Ghi nhận thanh toán", "Record payment")}</Link>}
+                {due(r) && finance && remaining > 0 && !usd && (
                   <RecordForm
                     kind="pay"
                     id={r.id}

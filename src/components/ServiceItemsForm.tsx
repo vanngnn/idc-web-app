@@ -1,18 +1,17 @@
 "use client";
 
 import { useActionState, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { ChevronDown, Layers, Plus, Trash2, Wrench } from "lucide-react";
 import type { Lang } from "@/lib/i18n";
-import { fmtDate } from "@/lib/format";
-import { ITEM_UNITS, detailValues, itemsOf, readItems, serviceName, type Item, type ItemService } from "@/lib/workspace";
+import { ITEM_UNITS, detailValues, itemsOf, type Item, type ItemService } from "@/lib/workspace";
 import { saveJob } from "@/actions/jobs";
 import { catalogueNames } from "@/actions/stock";
 import { MaterialName, type CatalogueItem } from "./MaterialName";
 import { VendorInput } from "./VendorInput";
 import { ActionForm } from "./ActionForm";
 import { Modal } from "./Modal";
-import { DatePick, ServiceBasics, ServiceCreated, caption, control, focus, primary, section } from "./ServiceFormParts";
+import { ServiceBasics } from "./ServiceBasics";
+import { DatePick, caption, control, focus, primary, section } from "./ServiceFormParts";
 import type { JobLite, Option } from "./JobForm";
 
 /** not crypto.randomUUID(): that needs https, and the office opens the app over plain http */
@@ -27,38 +26,30 @@ const columns: Record<ItemService, string> = {
 };
 
 type Pair = [vi: string, en: string];
-const TEXT: Record<ItemService, Record<"add" | "edit" | "created" | "list" | "addItem" | "item" | "name" | "nameHint" | "count" | "later" | "delivery" | "notesHint", Pair>> = {
+const TEXT: Record<ItemService, Record<"edit" | "list" | "addItem" | "item" | "name" | "nameHint" | "delivery" | "notesHint", Pair>> = {
   DN: {
-    add: ["Thêm dịch vụ chèn lót", "Add dunnage service"],
-    edit: ["Sửa dịch vụ chèn lót", "Edit dunnage service"],
-    created: ["Đã tạo dịch vụ chèn lót", "Dunnage service created"],
+    edit: ["Sửa hồ sơ chèn lót", "Edit dunnage job"],
     list: ["Yêu cầu vật tư", "Materials required"],
     addItem: ["Thêm vật tư", "Add material"],
     item: ["vật tư", "material"],
     name: ["Loại vật tư", "Material"],
     nameHint: ["Tên vật tư", "Material name"],
-    count: ["Loại vật tư", "Materials"],
-    later: ["Có thể cập nhật danh sách vật tư sau khi tạo dịch vụ.", "You can update the material list after creating the service."],
     delivery: ["Ngày dự kiến giao vật tư", "Planned delivery date"],
     notesHint: ["Yêu cầu chèn lót, quy cách vật tư, hướng dẫn thực hiện...", "Dunnage requirements, material specifications, instructions..."],
   },
   SPP: {
-    add: ["Thêm dịch vụ phụ tùng", "Add spare parts service"],
-    edit: ["Sửa dịch vụ phụ tùng", "Edit spare parts service"],
-    created: ["Đã tạo dịch vụ phụ tùng", "Spare parts service created"],
+    edit: ["Sửa hồ sơ phụ tùng", "Edit spare parts job"],
     list: ["Danh sách phụ tùng", "Parts required"],
     addItem: ["Thêm phụ tùng", "Add part"],
     item: ["phụ tùng", "part"],
     name: ["Mô tả phụ tùng", "Part description"],
     nameHint: ["Tên, mã phụ tùng", "Part name or number"],
-    count: ["Số phụ tùng", "Parts"],
-    later: ["Có thể cập nhật danh sách phụ tùng sau khi tạo dịch vụ.", "You can update the parts list after creating the service."],
     delivery: ["Ngày dự kiến giao phụ tùng", "Planned delivery date"],
     notesHint: ["Quy cách, hãng sản xuất, hướng dẫn giao nhận...", "Specifications, maker, delivery instructions..."],
   },
 };
 
-/** Adds a dunnage (DN) or spare parts (SPP) record to a master AGY job, or edits one. */
+/** Edits a dunnage (DN) or spare parts (SPP) job. */
 export function ServiceItemsForm({
   service,
   lang,
@@ -66,28 +57,22 @@ export function ServiceItemsForm({
   master,
   customers,
   users,
-  preview,
-  source,
   onClose,
 }: {
   service: ItemService;
   lang: Lang;
-  /** the record being edited, or null for a new one */
-  job: JobLite | null;
-  master: JobLite;
+  job: JobLite;
+  /** AGY of an older record */
+  master?: JobLite;
   customers: Option[];
   users: Option[];
-  preview?: string;
-  /** accepted quotation being converted into this record */
-  source?: { id: string; title: string };
   onClose: () => void;
 }) {
   const l = (vi: string, en: string) => (lang === "vi" ? vi : en);
   const tx = TEXT[service];
   const spp = service === "SPP";
-  const router = useRouter();
   const [state, action, pending] = useActionState(saveJob, undefined);
-  const saved = detailValues(job?.instructions);
+  const saved = detailValues(job.instructions);
   const nextKey = useRef(1);
   const [rows, setRows] = useState<Row[]>(() => {
     const items = itemsOf(service, saved);
@@ -99,37 +84,15 @@ export function ServiceItemsForm({
     if (service === "DN") catalogueNames().then(setCatalogue, () => {});
   }, [service]);
   const [delivery, setDelivery] = useState(saved.delivery ?? "");
-  // For a new record, blank dates are saved as the master's, so start from those.
-  const [eta, setEta] = useState((job ?? master).eta ?? "");
-  const [etd, setEtd] = useState((job ?? master).etd ?? "");
+  const [eta, setEta] = useState(job.eta ?? "");
+  const [etd, setEtd] = useState(job.etd ?? "");
 
   useEffect(() => {
-    if (state?.ok && job) onClose();
-  }, [state, job, onClose]);
+    if (state?.ok) onClose();
+  }, [state, onClose]);
 
-  const vessel = master.vesselName || master.title;
   const pick = l("Chọn ngày", "Choose a date");
   const items = JSON.stringify(rows.map(({ key: _key, ...m }) => m));
-
-  if (!job && state?.ok && state.id)
-    return (
-      <ServiceCreated
-        lang={lang}
-        title={l(...tx.created)}
-        id={state.id}
-        code={state.code ?? service}
-        linkedTo={`${master.code} · ${vessel}`}
-        facts={[
-          [l(...tx.count), readItems(items).length],
-          [l("Ngày giao", "Delivery"), fmtDate(delivery) || "—"],
-          [l("Hạn hoàn thành", "Due date"), fmtDate(etd) || "—"],
-        ]}
-        onClose={() => {
-          onClose();
-          router.refresh();
-        }}
-      />
-    );
 
   const update = (key: number, patch: Partial<Item>) =>
     setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
@@ -147,8 +110,8 @@ export function ServiceItemsForm({
 
   return (
     <Modal
-      title={l(...(job ? tx.edit : tx.add))}
-      subtitle={`${master.code} → ${job?.code ?? (preview || service)}`}
+      title={l(...tx.edit)}
+      subtitle={[master?.code, job.code].filter(Boolean).join(" → ")}
       icon={
         <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-stone-100 text-[#766a58] dark:bg-slate-800 dark:text-stone-300">
           {spp ? <Wrench size={22} aria-hidden /> : <Layers size={22} aria-hidden />}
@@ -159,12 +122,9 @@ export function ServiceItemsForm({
       wide
     >
       <ActionForm action={action} className="space-y-5">
-        <input type="hidden" name="id" value={job?.id ?? ""} />
+        <input type="hidden" name="id" value={job.id} />
         <input type="hidden" name="service" value={service} />
-        <input type="hidden" name="masterId" value={master.id} />
-        <input type="hidden" name="quoteId" value={source?.id ?? ""} />
         <input type="hidden" name="items" value={items} />
-        {!job && <input type="hidden" name="title" value={source?.title || `${serviceName(service, lang)} · ${vessel}`} />}
 
         <ServiceBasics lang={lang} master={master} customers={customers} users={users} job={job} />
 
@@ -270,11 +230,6 @@ export function ServiceItemsForm({
               </div>
             ))}
           </div>
-          {!job && (
-            <p className="text-sm text-stone-600 dark:text-slate-400">
-              {l(...tx.later)}
-            </p>
-          )}
         </section>
 
         <section className={section}>
@@ -331,7 +286,7 @@ export function ServiceItemsForm({
               placeholder={l(...tx.notesHint)}
             />
           </label>
-          {job?.note && (
+          {job.note && (
             <label className="block">
               <span className={caption}>{l("Ghi chú khác", "Other notes")}</span>
               <textarea name="note" rows={2} defaultValue={job.note} className={area} />
@@ -346,7 +301,7 @@ export function ServiceItemsForm({
             {l("Hủy", "Cancel")}
           </button>
           <button className={primary} disabled={pending}>
-            {pending ? l("Đang lưu…", "Saving…") : job ? l("Lưu", "Save") : l("Tạo dịch vụ", "Create service")}
+            {pending ? l("Đang lưu…", "Saving…") : l("Lưu", "Save")}
           </button>
         </div>
       </ActionForm>

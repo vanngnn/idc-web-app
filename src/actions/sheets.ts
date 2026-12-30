@@ -10,6 +10,7 @@ import { audit } from "@/lib/audit";
 import { getT } from "@/lib/i18n-server";
 import { portfolio } from "@/lib/portfolio";
 import { hasAgency } from "@/lib/workspace";
+import { isVoyage } from "@/lib/jobPath";
 import { storeReceipt } from "@/lib/storage";
 import { vnd } from "@/lib/finance";
 import { canApproveFinance, nextFinanceRef } from "@/lib/financeServer";
@@ -104,8 +105,7 @@ export async function saveSheets(_p: SheetsResult | undefined, fd: FormData): Pr
 
       const files = fd.getAll("file:" + x.key).filter((f): f is File => f instanceof File && f.size > 0);
       for (const f of files) if (f.size > 20 * 1024 * 1024) throw no(l(`Tệp ${f.name} lớn hơn 20 MB`, `${f.name} is larger than 20 MB`));
-      const master = !job ? null : job.service === "AGY" || !job.service ? job.id : job.masterId;
-      if (job && !master) throw no(l("Hồ sơ này chưa gắn với AGY gốc", "This job isn't linked to a master AGY"));
+      const master = !job ? null : (job.masterId ?? job.id);
       return { x, job, master, old, oldSheet, employeeId, paidBy, advanceId: paidBy === "ADVANCE" ? advanceId : null, data, total, files, note: text(x.note, 1000) || null };
     };
     const ready: Awaited<ReturnType<typeof prepare>>[] = [];
@@ -153,7 +153,7 @@ export async function saveSheets(_p: SheetsResult | undefined, fd: FormData): Pr
         }
         // a master AGY without the Agency service carries it as a general cost
         if (r.job && r.master) {
-          const serviceJobId = r.job.id === r.master && !hasAgency(r.job) ? null : r.job.id;
+          const serviceJobId = isVoyage(r.job) && !hasAgency(r.job) ? null : r.job.id;
           await db.insert(t.expenseAllocations).values({ expenseId: id, masterId: r.master, serviceJobId, amountVnd: r.total });
         }
         for (const f of stored[i]) await db.insert(t.expenseFiles).values({ ...f, expenseId: id, uploadedById: u.id });

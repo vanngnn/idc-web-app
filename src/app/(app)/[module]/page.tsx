@@ -1,9 +1,9 @@
+import { customerCodes } from "@/lib/refCodes";
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { db, t } from "@/db";
 import {
   requireUser,
-  canByCode,
   canViewOtherServices,
 } from "@/lib/auth";
 import { getT } from "@/lib/i18n-server";
@@ -11,14 +11,9 @@ import { portfolio, financeAccess, approver } from "@/lib/portfolio";
 import {
   active,
   label,
-  codes,
-  serviceName,
-  services,
-  serviceHref,
 } from "@/lib/workspace";
 import { loadVisibleTasks, byDue } from "@/lib/taskQueries";
 import { formOptions } from "@/lib/options";
-import { runs } from "@/lib/today";
 import { todayIso, addDaysIso, fmtDate } from "@/lib/format";
 import { TaskList } from "@/components/TaskList";
 import { Ledger } from "@/components/Ledger";
@@ -39,13 +34,14 @@ export default async function Page({
     vi = lang === "vi",
     name = (key: string) => label(lang, key);
   const clients = canViewOtherServices(u);
+  const codes = k === "search" && clients ? await customerCodes() : null;
   // the old task pages are now views of one page
   if (k === "my-tasks") redirect("/tasks" + (sp.done ? "?who=mine&state=any" : ""));
   if (k === "board") redirect(`/tasks?view=board&who=${sp.who === "me" ? "mine" : "all"}${sp.dept ? "&dept=" + encodeURIComponent(sp.dept) : ""}`);
+  if (k === "services") redirect("/client-services");
   if (k === "calendar") redirect("/tasks?view=calendar&who=all");
   if (
     ![
-      "services",
       "notifications",
       "employees",
       "workload",
@@ -130,26 +126,6 @@ export default async function Page({
           page={k}
         />
       )}
-      {k === "services" && (
-        <div className="grid gap-4 sm:grid-cols-2">
-          {codes
-            .filter((c) => canByCode(u, services[c], "VIEW"))
-            .map((c) => (
-              <Link
-                key={c}
-                className="card row hover:border-sky-500"
-                href={serviceHref(c)}
-              >
-                <span>
-                  {serviceName(c, lang)} · {c}
-                </span>
-                <b>
-                  {jobs.filter((j) => runs(j, c) && active(j)).length} ↗
-                </b>
-              </Link>
-            ))}
-        </div>
-      )}
       {k === "schedule" && (
         <Month
           month={month}
@@ -190,7 +166,7 @@ export default async function Page({
               .filter(
                 (c) =>
                   !c.hidden &&
-                  match(c.code, c.name, c.shortName, c.address, c.contact),
+                  match(codes?.get(c.id)?.code ?? "", c.name, c.shortName, c.address, c.contact),
               )
               .map((c) => (
                 <Link

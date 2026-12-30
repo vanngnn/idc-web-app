@@ -16,6 +16,7 @@ import { canApproveFinance, seesAllFinance } from "@/lib/financeServer";
 import { inTeam, teamOf } from "@/lib/peopleServer";
 import { db, t as tables } from "@/db";
 import { eq } from "drizzle-orm";
+import { loadReports } from "@/lib/reportsMoney";
 import SettingsPage from "./settings/page";
 export default async function AppLayout({
   children,
@@ -36,13 +37,17 @@ export default async function AppLayout({
       x.dueDate &&
       x.dueDate <= until,
   ).length;
+  const seesFinance = seesAllFinance(user);
+  // for accounting: transfers to confirm; for everyone else: their own that need more details
+  const reports = ((await loadReports()) ?? []).filter((r) => (seesFinance ? r.status === "PENDING" : r.status === "MORE" && r.submittedById === user.id)).length;
   return (
     <Shell
       lang={lang}
       theme={theme}
       admin={isAdmin(user)}
       clients={canViewOtherServices(user)}
-      finance={seesAllFinance(user)}
+      finance={seesFinance}
+      reports={reports}
       stock={canViewStock(user)}
       allowed={codes.filter((k) => canByCode(user, services[k], "VIEW"))}
       role={t(`role.${user.role}`)}

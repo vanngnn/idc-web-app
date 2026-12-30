@@ -10,11 +10,12 @@ import { audit } from "@/lib/audit";
 import { str, todayIso } from "@/lib/format";
 import { getT } from "@/lib/i18n-server";
 import { CATEGORY_GROUPS, equalSplit, vnd } from "@/lib/finance";
-import { foldersFor } from "@/lib/docFolders";
+import { OWN_FOLDER, jobFolders } from "@/lib/jobFolders";
 import { INVOICE_FOLDER, PRIVATE_FOLDERS } from "@/lib/crew";
 import { portfolio } from "@/lib/portfolio";
 import { loadPayments, paidOn } from "@/lib/paymentsServer";
 import { syncSupplierPaid } from "@/lib/supplierPaid";
+import { checkLedger, numberPayment } from "@/lib/vendorLedgerServer";
 import { inTeam, teamOf } from "@/lib/peopleServer";
 import { canEditJobDept } from "@/lib/auth";
 import {
@@ -109,6 +110,10 @@ export async function saveExpense(_p: SaveResult | undefined, fd: FormData): Pro
   const removeFiles = fd.getAll("removeFile").map(String);
 
   const submit = f("intent") === "submit";
+  // what a vendor bills is owed as soon as it is handed in: only its payment is confirmed
+  const direct = paidBy === "SUPPLIER",
+    sent = direct ? ("APPROVED" as const) : ("SUBMITTED" as const),
+    done = direct ? { approvedById: u.id, approvedAt: new Date() } : {};
   const values = {
     title,
     category,
@@ -131,9 +136,9 @@ export async function saveExpense(_p: SaveResult | undefined, fd: FormData): Pro
       let expenseId: string, ref: string;
       if (old) {
         const status =
-          old.status === "APPROVED" ? "APPROVED" : submit ? "SUBMITTED" : old.status === "SUBMITTED" ? "SUBMITTED" : old.status;
+          old.status === "APPROVED" ? "APPROVED" : submit ? sent : old.status === "SUBMITTED" ? "SUBMITTED" : old.status;
         await db.update(t.expenses)
-                  .set({ ...values, status, ...(submit && old.status !== "APPROVED" ? { submittedAt: new Date(), statusNote: null } : {}) })
+                  .set({ ...values, status, ...(submit && old.status !== "APPROVED" ? { submittedAt: new Date(), statusNote: null, ...done } : {}) })
                   .where(eq(t.expenses.id, old.id));
         expenseId = old.id;
         ref = old.ref;
@@ -148,7 +153,8 @@ export async function saveExpense(_p: SaveResult | undefined, fd: FormData): Pro
                 .values({
                   ...values,
                   ref,
-                  status: submit ? "SUBMITTED" : "DRAFT",
+                  status: submit ? sent : "DRAFT",
+                  ...(submit ? done : {}),
                   submittedAt: submit ? new Date() : null,
                   createdById: u.id,
                 })
@@ -224,12 +230,16 @@ export async function markSupplierPaid(id: string) {
   if (!e || e.status !== "APPROVED" || e.paidBy !== "SUPPLIER" || e.supplierPaidAt) return { error: "Not allowed" };
   const known = await loadPayments();
   if (known === null) await db.update(t.expenses).set({ supplierPaidAt: new Date() }).where(eq(t.expenses.id, id));
-  else
+  else {
+    await checkLedger();
     await db.transaction(async () => {
       const left = e.amountVnd - (await paidOn("exp", id)).reduce((n, p) => n + p.amount, 0);
-      if (left > 0) await db.insert(t.payments).values({ batch: crypto.randomUUID(), direction: "OUT", date: todayIso(), amount: left, currency: "VND", targetType: "exp", targetId: id, party: e.merchant ?? e.title, method: "BANK", createdById: u.id });
+      const batch = crypto.randomUUID();
+      if (left > 0) await db.insert(t.payments).values({ batch, direction: "OUT", date: todayIso(), amount: left, currency: "VND", targetType: "exp", targetId: id, party: e.merchant ?? e.title, method: "BANK", createdById: u.id });
+      if (left > 0) await numberPayment(batch, todayIso());
       await syncSupplierPaid(id);
     });
+  }
   (await audit(u.id, "expense.supplier_paid", "Expense", e.ref, id));
   refresh();
   return { ok: true };
@@ -291,7 +301,7 @@ export async function requestAdvance(_p: { ok?: boolean; error?: string } | unde
   let employeeId = str(fd.get("employeeId")) ?? u.id;
   if (employeeId !== u.id && !canApproveFinance(u)) employeeId = u.id;
   const masterId = str(fd.get("masterId"));
-  if (masterId && !(await portfolio(u)).some((j) => j.id === masterId && j.service === "AGY" && !j.masterId))
+  if (masterId && !(await portfolio(u)).some((j) => j.id === masterId && !j.masterId))
     return { error: "AGY" };
   const ref = (await nextFinanceRef("ADV"));
   const row = (await one(db
@@ -377,7 +387,8 @@ export async function uploadJobFiles(_p: { ok?: boolean; error?: string } | unde
   const folder = String(fd.get("folder"));
   const job = (await portfolio(u)).find((j) => j.id === jobId);
   if (!job) return { error: "Not found" };
-  if (!foldersFor(job.service).some((x) => x[0] === folder)) return { error: "Folder" };
+  const place = (await jobFolders(job)).find((x) => x[0] === folder);
+  if (!place) return { error: "Folder" };
   if (job.service === "CC" && PRIVATE_FOLDERS.includes(folder) && !canEditJobDept(u, job.departmentId)) return { error: "Permission denied" };
   const files = fd.getAll("files").filter((x): x is File => x instanceof File && x.size > 0);
   if (!files.length) return { error: "No files" };
@@ -388,7 +399,7 @@ export async function uploadJobFiles(_p: { ok?: boolean; error?: string } | unde
           .insert(t.jobFiles)
           .values({ jobId, folder, fileName: file.name, storedName: stored, mime: file.type, size: file.size, uploadedById: u.id })
           .returning({ id: t.jobFiles.id })));
-    (await audit(u.id, "document.upload", "Job", `${job.code} / ${folder} / ${file.name}`, row.id));
+    (await audit(u.id, "document.upload", "Job", `${job.code} / ${folder.startsWith(OWN_FOLDER) ? place[1] : folder} / ${file.name}`, row.id));
   }
   revalidatePath(`/jobs/${jobId}`);
   return { ok: true };

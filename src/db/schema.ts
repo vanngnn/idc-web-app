@@ -317,6 +317,13 @@ export const expenseSheets = pgTable(
   (t) => [index("expense_sheet_batch_idx").on(t.batch)],
 );
 
+/** Which weekly report (Schedule Report) an expense was handed in with. Expenses sent on their own have none. */
+export const expenseReports = pgTable("expense_reports", {
+  expenseId: text("expense_id").primaryKey().references(() => expenses.id, { onDelete: "cascade" }),
+  week: text("week").notNull(), // 2026-W52, see lib/weekReport
+  createdAt: createdAt(),
+});
+
 /** Receipt files. The bytes are stored once per SHA-256, however often they are attached. */
 export const expenseFiles = pgTable(
   "expense_files",
@@ -629,12 +636,13 @@ export const payments = pgTable(
     date: text("date").notNull(), // YYYY-MM-DD
     amount: doublePrecision("amount").notNull(), // in `currency`
     currency: text("currency").$type<Currency>().notNull(),
-    /** what it settles: an AGY call, an invoice, a supplier's expense, a stock slip, an older cost record; null = something else */
-    targetType: text("target_type").$type<"call" | "inv" | "exp" | "nk" | "rec">(),
+    /** what it settles: an AGY call, an invoice, a client's (cus) or a vendor's (ven) money not given to a Ref yet, a supplier's expense, a stock slip, an older cost record, a vendor's opening balance; null = something else */
+    targetType: text("target_type").$type<"call" | "inv" | "cus" | "ven" | "exp" | "nk" | "rec" | "ent">(),
     targetId: text("target_id"),
     /** client or supplier name on the day, or what an unlinked payment was for */
     party: text("party").notNull(),
-    method: text("method").$type<"BANK" | "CASH">().notNull(),
+    /** DIRECT: a client paid a vendor straight away, so no company money moved. Both sides share one batch; `account` names the other party. */
+    method: text("method").$type<"BANK" | "CASH" | "DIRECT">().notNull(),
     account: text("account"),
     reference: text("reference"),
     note: text("note"),
@@ -644,6 +652,182 @@ export const payments = pgTable(
   },
   (t) => [index("payment_target_idx").on(t.targetType, t.targetId), index("payment_date_idx").on(t.date)],
 );
+
+/** When a vendor bill must be paid. `bill` is the key used under Phải trả: exp:…, nk:… or rec:… */
+export const billDueDates = pgTable("bill_due_dates", {
+  bill: text("bill").primaryKey(),
+  dueDate: text("due_date").notNull(), // YYYY-MM-DD
+  updatedById: text("updated_by_id").references(() => users.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+});
+
+/** The figures behind a vendor cost line, as in the spreadsheet: quantity × price + handling, plus VAT. */
+export const billDetails = pgTable("bill_details", {
+  bill: text("bill").primaryKey(), // "exp:…" or "nk:…"
+  qty: doublePrecision("qty"),
+  unit: text("unit"),
+  price: money("price"),
+  extraVnd: money("extra_vnd").notNull().default(0),
+  vat: doublePrecision("vat").notNull().default(0),
+  /** goods for the company ("NVL") rather than for a Ref */
+  stock: boolean("stock").notNull().default(false),
+  /** chosen before the line was complete; the stock slip is made once it is */
+  materialId: text("material_id").references(() => materials.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+});
+
+/** What each sign-in was made with, and whether it was signed out from another device. The sessions themselves are Supabase's. */
+export const userDevices = pgTable(
+  "user_devices",
+  {
+    sessionId: text("session_id").primaryKey(),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    agent: text("agent"),
+    revokedAt: ts("revoked_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("user_device_user_idx").on(t.userId)],
+);
+
+/** Number of a payment to a vendor (PAY26-0082): one per batch, however many bills it settles. Kept when the payment is removed. */
+export const paymentSlips = pgTable("payment_slips", {
+  batch: text("batch").primaryKey(),
+  ref: text("ref").notNull().unique(),
+  createdAt: createdAt(),
+});
+
+/**
+ * What a vendor is owed beside its bills: the balance brought forward, corrections, and money the vendor
+ * gives back. Negative = less owed. Not a cost of any job. Soft-deleted.
+ */
+export const vendorEntries = pgTable(
+  "vendor_entries",
+  {
+    id: id(),
+    /** id in the vendor directory, or "ten:…" for a vendor that isn't in it */
+    vendor: text("vendor").notNull(),
+    party: text("party").notNull(),
+    kind: text("kind").$type<"OPENING" | "ADJUST" | "REFUND">().notNull(),
+    date: text("date").notNull(), // YYYY-MM-DD
+    amountVnd: money("amount_vnd").notNull(),
+    jobId: text("job_id").references(() => jobs.id, { onDelete: "set null" }),
+    note: text("note"),
+    createdById: text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    deletedAt: ts("deleted_at"),
+  },
+  (t) => [index("vendor_entry_vendor_idx").on(t.vendor)],
+);
+
+/** Transfer orders and other evidence; the bytes are in the receipts bucket. */
+export const ledgerFiles = pgTable(
+  "ledger_files",
+  {
+    id: id(),
+    /** batch of a payment, "ent:…" for a vendor entry, or "sub:…" for a reported transfer */
+    owner: text("owner").notNull(),
+    fileName: text("file_name").notNull(),
+    mime: text("mime"),
+    size: integer("size").notNull(),
+    sha256: text("sha256").notNull(),
+    uploadedById: text("uploaded_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("ledger_file_owner_idx").on(t.owner)],
+);
+
+/** The company's own bank accounts, for telling which one a transaction went through. Only the last four digits are kept. */
+export const bankAccounts = pgTable("bank_accounts", {
+  id: id(),
+  name: text("name").notNull(), // ACB – IDC
+  bank: text("bank"),
+  currency: text("currency").$type<Currency>().notNull(),
+  last4: text("last4"),
+  active: boolean("active").notNull().default(true),
+  createdAt: createdAt(),
+});
+
+/** What is known about a transaction besides its amount and allocations. `key` is Move.key in lib/moveFilter, whatever table the transaction is in. */
+export const transactionDetails = pgTable("transaction_details", {
+  key: text("key").primaryKey(),
+  accountId: text("account_id").references(() => bankAccounts.id, { onDelete: "set null" }),
+  /** money moved between two of the company's accounts */
+  toAccountId: text("to_account_id").references(() => bankAccounts.id, { onDelete: "set null" }),
+  time: text("time"), // HH:MM or HH:MM:SS
+  /** seen on the bank statement */
+  matchedAt: ts("matched_at"),
+  matchedById: text("matched_by_id").references(() => users.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+});
+
+/** Payments of type cus or ven that were made before anything was owed, and the Ref they are meant for if known. */
+export const paymentAdvances = pgTable("payment_advances", {
+  paymentId: text("payment_id").primaryKey().references(() => payments.id, { onDelete: "cascade" }),
+  jobId: text("job_id").references(() => jobs.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+});
+
+/** A transfer someone reports with its receipt (Giao dịch). It counts for nothing until accounting confirms it. */
+export const moneyReports = pgTable(
+  "money_reports",
+  {
+    id: id(),
+    direction: text("direction").$type<"IN" | "OUT">().notNull(),
+    amount: doublePrecision("amount").notNull(), // in `currency`; 0 = not readable
+    currency: text("currency").$type<Currency>().notNull(),
+    date: text("date").notNull(), // YYYY-MM-DD, "" = not readable
+    time: text("time"), // HH:MM:SS
+    payer: text("payer"),
+    payerBank: text("bank"),
+    /** only the last four digits of an account are kept */
+    payerAccount: text("payer_account"),
+    /** "" when it can't be read */
+    payee: text("party").notNull(),
+    payeeBank: text("party_bank"),
+    payeeAccount: text("party_account"),
+    bankRef: text("bank_ref"),
+    /** the description of the transfer */
+    content: text("content"),
+    source: text("source").$type<"COMPANY" | "STAFF" | "CLIENT" | "UNKNOWN">().notNull(),
+    /** Refs the sender chose, "LP27-008, LP27-009" */
+    refText: text("ref_text"),
+    note: text("note"),
+    status: text("status").$type<"PENDING" | "MORE" | "CONFIRMED" | "REJECTED" | "DUPLICATE">().notNull().default("PENDING"),
+    /** what accounting decided it was */
+    kind: text("kind").$type<"VENDOR" | "CLIENT" | "STAFF" | "ADVANCE" | "SETTLE" | "DIRECT" | "INTERNAL" | "OTHER_IN" | "OTHER_OUT">(),
+    /** for the sender when more is needed or it was refused; accounting's own note once confirmed */
+    reviewNote: text("review_note"),
+    /** JSON: Checked in lib/reportStatus, the figures as accounting corrected them */
+    checked: text("checked"),
+    /** fingerprint of the picture, to find the same screenshot saved twice */
+    imageHash: text("image_hash"),
+    /** accounting looked at a possible duplicate and it isn't one */
+    notDuplicate: boolean("not_duplicate").notNull().default(false),
+    /** key of the transaction it became or belongs to (Move.key), or "sub:…" for an earlier report of the same transfer */
+    batch: text("batch"),
+    submittedById: text("submitted_by_id").notNull().references(() => users.id),
+    reviewedById: text("reviewed_by_id").references(() => users.id, { onDelete: "set null" }),
+    reviewedAt: ts("reviewed_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("money_report_status_idx").on(t.status), index("money_report_sender_idx").on(t.submittedById)],
+);
+
+/**
+ * What a client's invoice says beyond its record. The record keeps the total in đồng, which profit and the
+ * other pages add up; this is the amount the client owes, in the invoice's own currency.
+ */
+export const invoiceDetails = pgTable("invoice_details", {
+  invoice: text("invoice").primaryKey().references(() => records.id, { onDelete: "cascade" }),
+  currency: text("currency").$type<Currency>().notNull(),
+  amount: doublePrecision("amount").notNull(), // in `currency`
+  /** đồng per USD on a USD invoice */
+  rate: doublePrecision("rate"),
+  issuedOn: text("issued_on").notNull(), // YYYY-MM-DD
+  /** JSON: InvoiceLine[] in lib/accounts */
+  lines: text("lines").notNull(),
+  createdAt: createdAt(),
+});
 
 /** Handling and transport charged on a stock purchase, on top of its materials. */
 export const stockCosts = pgTable("stock_costs", {

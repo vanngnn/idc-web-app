@@ -3,10 +3,12 @@ import { revalidatePath } from "next/cache";
 import { eq } from "drizzle-orm";
 import { db, t, first, one } from "@/db";
 import type { JobStatus } from "@/db/schema";
-import { requireUser, canEditJobDept, canViewDept } from "@/lib/auth";
+import { requireUser, canEditJobDept } from "@/lib/auth";
 import { audit, diff } from "@/lib/audit";
 import { str } from "@/lib/format";
-import { nextJobCode, workingYear, yearOfCode } from "@/lib/numbering";
+import { loadRefCodes, nextRef, storeRefCode } from "@/lib/refCodes";
+import { tidyRefCode, validRefCode } from "@/lib/refCode";
+import { cleanVessel } from "@/lib/fleet";
 import { getT } from "@/lib/i18n-server";
 import { ensureVessel, loadFleet } from "@/lib/fleetServer";
 import { crewCount } from "@/lib/crew";
@@ -19,6 +21,8 @@ import {
   services,
   active,
   codes,
+  isDirect,
+  serviceName,
   type Service,
 } from "@/lib/workspace";
 
@@ -28,15 +32,15 @@ export async function saveJob(
   fd: FormData,
 ): Promise<ActionResult> {
   const user = await requireUser(),
-    { t: tr } = await getT();
+    { t: tr, lang } = await getT(),
+    l = (vi: string, en: string) => (lang === "vi" ? vi : en);
   const field = (k: string) => str(fd.get(k));
   const denied = { error: tr("job.block") };
   // checked before the transaction: a missing table would end it
   const fleet = await loadFleet();
   const result = await db.transaction(
       async () => {
-        const id = field("id"),
-          title = field("title");
+        const id = field("id");
         const find = async (key: string) =>
           (await first(db.select().from(t.jobs).where(eq(t.jobs.id, key))));
         const old = id ? await find(id) : undefined;
@@ -55,22 +59,15 @@ export async function saveJob(
                         .from(t.departments)
                         .where(eq(t.departments.code, services[service]))))?.id;
         if (!old && (!dept || !canEditJobDept(user, dept))) return denied;
-        const masterId = old
-          ? old.masterId
-          : service === "AGY"
-            ? null
-            : field("masterId");
+        // Older service records keep their AGY; new ones belong to the customer who orders them.
+        const masterId = old?.masterId ?? null;
         const master = masterId ? await find(masterId) : null;
-        if (
-          !old &&
-          service !== "AGY" &&
-          (!master ||
-            master.service !== "AGY" ||
-            !canViewDept(user, master.departmentId) ||
-            !active(master))
-        )
-          return denied;
-        const customerId = master?.customerId || field("customerId");
+        const direct = isDirect({ service, masterId });
+        // the Ref carries the customer's letters, so an existing job stays with its customer
+        const customerId = master?.customerId || (old && direct ? old.customerId : field("customerId"));
+        const vesselName = direct ? cleanVessel(field("vesselName") ?? "") : (field("vesselName") ?? "");
+        if (direct && !vesselName) return { error: l("Nhập tên tàu", "Enter the vessel name") };
+        const title = field("title") || (direct ? `${serviceName(service, lang)} · ${vesselName}` : null);
         if (!title || !customerId || customerId === "pending-client")
           return { error: tr("err.required") };
         const status = (field("status") || "OPEN") as JobStatus;
@@ -123,9 +120,6 @@ export async function saveJob(
           )
             return denied;
         }
-        // linked services take their master's year; masters continue from the latest reference
-        const year = (master && yearOfCode(master.code)) || (await workingYear(service)),
-          code = old?.code ?? (await nextJobCode(service, year));
         // Dunnage and spare parts: the item list, plus a summary of it in the plain detail fields
         const items = hasItems(service) ? readItems(field("items")) : [];
         if (items.some((x) => !x.name)) return { error: tr("job.itemName") };
@@ -134,14 +128,14 @@ export async function saveJob(
         const crew = (kind: "crewOn" | "crewOff", key: "on" | "off") =>
           saved[kind] ? { [key]: String(crewCount(kind, { ...saved, [key]: field(key) || "" })) } : {};
         const values = {
-          code,
+          code: old?.code ?? "",
           title,
           service,
           masterId,
           status,
           customerId,
           departmentId: dept,
-          vesselName: master ? master.vesselName : field("vesselName") || title,
+          vesselName: master ? master.vesselName : vesselName || title,
           port: master ? master.port : field("port"),
           eta: field("eta") ?? (!old && master ? master.eta : null),
           etd: field("etd") ?? (!old && master ? master.etd : null),
@@ -165,6 +159,16 @@ export async function saveJob(
         };
         if (values.eta && values.etd && values.eta > values.etd)
           return { error: "ETA > ETD" };
+        // last, so a refused job neither takes a number nor fixes the client's letters
+        let code = old?.code ?? "";
+        if (!code) {
+          const customer = await first(db.select().from(t.customers).where(eq(t.customers.id, customerId)));
+          if (!customer) return { error: l("Không tìm thấy khách hàng", "Client not found") };
+          const letters = (await loadRefCodes()).get(customerId) ?? tidyRefCode(field("refCode"));
+          if (!validRefCode(letters)) return { error: l("Mã Ref của khách hàng gồm 2–6 chữ cái và không trùng mã của hệ thống (AGY, CC, DN, SPP…)", "The client's Ref code needs 2–6 letters and can't be one the system uses (AGY, CC, DN, SPP…)") };
+          if (!(await storeRefCode(customerId, letters))) return { error: l(`Mã Ref ${letters} đã thuộc về khách hàng khác`, `Ref code ${letters} already belongs to another client`) };
+          values.code = code = await nextRef(letters);
+        }
         const row = old
           ? (await one(db
                         .update(t.jobs)
@@ -180,19 +184,8 @@ export async function saveJob(
           await db.update(t.jobs)
                       .set({ customerId, vesselName: values.vesselName, port: values.port })
                       .where(eq(t.jobs.masterId, old.id));
-        // vessels named on AGY jobs are kept in the vessel list
-        const owner = fleet && service === "AGY" && !masterId && values.vesselName && values.vesselName !== old?.vesselName ? await ensureVessel(values.vesselName, user.id) : null;
-        if (!old && service === "AGY")
-          await db.insert(t.agencyCalls)
-                      .values({
-                        year,
-                        ref: code,
-                        vesselName: values.vesselName || title,
-                        owner: owner ? owner.code : null,
-                        port: values.port,
-                        arrivalDate: values.eta,
-                        departureDate: values.etd,
-                      });
+        // vessels named on jobs are kept in the vessel list
+        if (fleet && !masterId && values.vesselName && values.vesselName !== old?.vesselName) await ensureVessel(values.vesselName, user.id, field("ownerId"));
         if (quoteId)
           await db.update(t.records)
                       .set({ state: "converted", jobId: row.id })

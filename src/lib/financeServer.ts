@@ -7,7 +7,7 @@ import { db, t, first } from "@/db";
 import { canByCode, type CurrentUser } from "./auth";
 import { financeAccess, portfolio, type Job } from "./portfolio";
 import { workingYear } from "./numbering";
-import { hasAgency } from "./workspace";
+import { hasAgency, isDirect } from "./workspace";
 import { sheetJobs } from "./sheetServer";
 import { foldersFor } from "./docFolders";
 
@@ -34,7 +34,7 @@ export async function nextFinanceRef(kind: "EXP" | "RMB" | "ADV") {
 
 // ───────── allocation targets ─────────
 
-/** A target is "masterId" (general AGY cost) or "masterId:serviceJobId". */
+/** A target is "masterId" (general AGY cost) or "masterId:serviceJobId". A customer's own job is both: "id:id". */
 export type Target = { masterId: string; serviceJobId: string | null };
 
 export async function parseTargets(values: string[], u: CurrentUser): Promise<Target[] | string> {
@@ -46,6 +46,11 @@ export async function parseTargets(values: string[], u: CurrentUser): Promise<Ta
     seen.add(v);
     const [masterId, serviceJobId = null] = v.split(":");
     const master = visible.get(masterId);
+    if (master && isDirect(master)) {
+      if (serviceJobId && serviceJobId !== master.id) return "service";
+      if (!out.some((x) => x.masterId === master.id)) out.push({ masterId, serviceJobId: master.id });
+      continue;
+    }
     if (!master || master.service !== "AGY" || master.masterId) return "AGY";
     if (serviceJobId) {
       const s = visible.get(serviceJobId);
@@ -128,7 +133,7 @@ export async function advanceBalance(a: typeof t.advances.$inferSelect) {
   return { applied, pending, issued, balance, count: exps.length };
 }
 
-// ───────── job finance (master AGY + its services) ─────────
+// ───────── job finance (an AGY and the older services under it, or a customer's own job) ─────────
 
 export type ServiceLine = {
   key: string; // service job id, or "general"
@@ -170,9 +175,10 @@ export async function jobFinance(master: Job, all: Job[]) {
       reimbursable: sum((x) => x.e.status === "APPROVED" && x.e.paidBy === "EMPLOYEE" && !x.e.reimbursementId),
     });
   };
-  if (hasAgency(master)) line(master.id, master.code, "AGY");
+  const direct = isDirect(master);
+  if (direct || hasAgency(master)) line(master.id, master.code, master.service);
   for (const k of kids) line(k.id, k.code, k.service);
-  line("general", master.code, null);
+  if (!direct) line("general", master.code, null);
 
   const total = lines.reduce(
     (s, l) => ({
@@ -184,7 +190,7 @@ export async function jobFinance(master: Job, all: Job[]) {
     { revenue: 0, expenses: 0, pending: 0, reimbursable: 0 },
   );
   // invoices on a master without the Agency service still count as job revenue
-  if (!hasAgency(master))
+  if (!direct && !hasAgency(master))
     total.revenue += invoices.filter((r) => r.jobId === master.id).reduce((s, r) => s + (r.amount || 0), 0);
 
   const advanceRows = (await db.select().from(t.advances).where(eq(t.advances.masterId, master.id)));

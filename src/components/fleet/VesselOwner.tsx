@@ -7,7 +7,7 @@ import { fleetOptions } from "@/actions/fleet";
 import { Pick, type L } from "../stock/kit";
 
 /** Vessel name with suggestions from the list, and the owner that goes with it. */
-export function VesselOwner({ l, value, onChange }: { l: L; value: string; onChange: (v: string) => void }) {
+export function VesselOwner({ l, value, onChange, autoFocus = true }: { l: L; value: string; onChange: (v: string) => void; autoFocus?: boolean }) {
   const list = useId();
   const [fleet, setFleet] = useState<FleetOptions | null>(null);
   const [ownerId, setOwnerId] = useState("");
@@ -44,7 +44,7 @@ export function VesselOwner({ l, value, onChange }: { l: L; value: string; onCha
             setOwnerId("");
             onChange(e.target.value);
           }}
-          autoFocus
+          autoFocus={autoFocus}
         />
         <datalist id={list}>
           {fleet?.vessels.map((v) => (

@@ -8,7 +8,8 @@ import { missingTable } from "./stockServer";
 import { detailValues, hasAgency } from "./workspace";
 import { todayIso } from "./format";
 import { BUCKETS, TRIP_DOCS_FOLDER, jobFileKey, readStored } from "./storage";
-import { attachedPages, cents, lineIssues, nameVi, usd, DEFAULT_RULES, EMPTY_BANK, emptyTrip, invoiceKey, type TripBank, type TripData, type TripJob, type TripRule, type TripStatus } from "./trip";
+import { balanceBefore } from "./accountsServer";
+import { withBalance, attachedPages, cents, lineIssues, nameVi, usd, DEFAULT_RULES, EMPTY_BANK, emptyTrip, invoiceKey, type TripBank, type TripData, type TripJob, type TripRule, type TripStatus } from "./trip";
 
 const RULES = "tripRules",
   RATES = "tripRates",
@@ -70,6 +71,8 @@ export async function openTrip(u: CurrentUser, jobId: string, crew = false) {
     // an advance already in the AGY list is the first remittance
     if (ledger) data.currency = data.agencyCurrency = data.outstandingCurrency = ledger.currency;
     if (ledger?.advanceAmount) data.remittances = [{ id: "advance", date: ledger.advanceDate ?? "", amount: ledger.advanceAmount, note: "", currency: ledger.currency }];
+    // read with every department's jobs, as the balance has to be complete; not for a crew change, whose staff may not see it
+    if (!crew && customer) data = withBalance(data, { currency: data.currency, ...(await balanceBefore(u, customer.id, j.code, data.currency)) });
   }
   // written once on the AGY job, used here until someone changes it
   data.voyageNo ||= detailValues(j.instructions).voyage ?? "";

@@ -1,10 +1,12 @@
 "use server";
 
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db, t, first } from "@/db";
 import { audit } from "@/lib/audit";
 import { authEmail } from "@/lib/authUsers";
+import { rememberDevice } from "@/lib/devices";
 import { supabaseServer } from "@/lib/supabase/server";
 
 export async function login(
@@ -30,6 +32,8 @@ export async function login(
   }
 
   await db.update(t.users).set({ lastLoginAt: new Date() }).where(eq(t.users.id, user.id));
+  const { data: token } = await supabase.auth.getClaims(data.session?.access_token);
+  if (token?.claims.session_id) await rememberDevice(user.id, token.claims.session_id, (await headers()).get("user-agent"));
   await audit(user.id, "login", "User", null, user.id);
   redirect(user.mustChangePassword ? "/settings" : "/dashboard");
 }

@@ -18,7 +18,9 @@ export default async function MyExpenses({ searchParams }: { searchParams: Promi
   const vi = lang === "vi";
   const l = (a: string, b: string) => (vi ? a : b);
   const tab = (await searchParams).tab ?? "all";
-  const [rows, sheets, form] = await Promise.all([listExpenses(u, { mineOnly: true }), loadSheets(), expenseFormData(u, lang)]);
+  const [all, sheets, form] = await Promise.all([listExpenses(u, { mineOnly: true }), loadSheets(), expenseFormData(u, lang)]);
+  // unfinished lines of the vendor table belong there
+  const rows = all.filter((e) => !(e.status === "DRAFT" && e.paidBy === "SUPPLIER" && !e.amountVnd));
   const owed = (e: ExpenseRow) => e.paidBy === "EMPLOYEE" && e.employeeId === u.id;
   const unsent = (e: ExpenseRow) => e.status === "DRAFT" || e.status === "RETURNED";
   const paid = (e: ExpenseRow) => !!e.reimbursementId;
@@ -50,6 +52,7 @@ export default async function MyExpenses({ searchParams }: { searchParams: Promi
       <div className="flex flex-wrap items-start justify-between gap-3">
         <h1 className="h1">{l("Chi phí của tôi", "My expenses")}</h1>
         <div className="flex flex-wrap gap-2">
+          <Link className="btn !rounded-full px-4" href="/my-expenses/report">{l("Báo cáo tuần", "Weekly report")}</Link>
           {/* one receipt shared by several jobs, company overhead, supplier bills, USD */}
           <ExpenseButton lang={lang} data={form} label={sheets ? l("Chi phí chung / khác", "Shared / other") : undefined} className={sheets ? "btn !rounded-full px-4" : "btn-primary !rounded-full px-4"} />
           {sheets && (
@@ -67,6 +70,9 @@ export default async function MyExpenses({ searchParams }: { searchParams: Promi
           </div>
         ))}
       </div>
+      {rows.some((e) => unsent(e) && e.employeeId === u.id && e.paidBy !== "SUPPLIER") && (
+        <p className="notice">{l("Chi phí chưa gửi đã nằm sẵn trong báo cáo tuần.", "Expenses not sent yet are already in your weekly report.")} <Link className="underline" href="/my-expenses/report">{l("Xem lại và gửi duyệt", "Review and submit")}</Link></p>
+      )}
       {returned.length > 0 && (
         <div className="error">
           {l("Kế toán đã trả lại để sửa: ", "Returned by accounting for changes: ")}

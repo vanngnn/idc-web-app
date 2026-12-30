@@ -29,7 +29,7 @@ export default async function AllocationPage() {
         owner: j.assigneeId ?? "", canEdit: canEditJobDept(u, j.departmentId),
       };
     })
-    .sort((a, b) => a.sort.localeCompare(b.sort) || a.code.localeCompare(b.code, undefined, { numeric: true }))
+    .sort((a, b) => a.sort.localeCompare(b.sort))
     .map(({ sort: _sort, ...x }) => x);
   // people who left are listed only while something is still in their name
   const staff = people.filter((p) => p.active || refs.some((r) => r.owner === p.id));

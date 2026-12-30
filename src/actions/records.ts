@@ -12,7 +12,7 @@ import { approver, balance, portfolio, financeAccess } from "@/lib/portfolio";
 import { str } from "@/lib/format";
 import { codes, type Service } from "@/lib/workspace";
 import { audit } from "@/lib/audit";
-import { loadPayments, loadRecords } from "@/lib/paymentsServer";
+import { loadInvoiceDetails, loadPayments, loadRecords } from "@/lib/paymentsServer";
 import { getLang } from "@/lib/i18n-server";
 export async function recordAction(
   _old: { message: string; ok: boolean } | null,
@@ -22,6 +22,7 @@ export async function recordAction(
     vi = (await getLang()) === "vi",
     v = (key: string) => str(fd.get(key));
   await loadPayments(); // finds out outside the transaction whether the table exists
+  const dollars = new Set([...((await loadInvoiceDetails()) ?? new Map<string, { currency: string }>())].filter(([, d]) => d.currency === "USD").map(([id]) => id));
   const ok = await db.transaction(
       async () => {
         const kind = v("kind"),
@@ -34,7 +35,15 @@ export async function recordAction(
         if (!kind) return false;
         const amount = Number(v("amount")),
           valid = Number.isSafeInteger(amount) && amount > 0 && amount <= 1e12;
-        const title = v("title"),
+        // an invoice without a number takes the Ref of its job; the next ones get -2, -3…
+        const numbered = () => {
+          if (!job || kind !== "invoice") return null;
+          const used = new Set(rows.filter((x) => x.kind === "invoice" && x.state !== "rejected").map((x) => x.title));
+          let n = 1;
+          while (used.has(job.code + (n > 1 ? `-${n}` : ""))) n++;
+          return job.code + (n > 1 ? `-${n}` : "");
+        };
+        const title = v("title") ?? numbered(),
           note = v("note"),
           date = v("date");
         if (r) {
@@ -84,6 +93,8 @@ export async function recordAction(
             kind === "pay" &&
             finance &&
             valid &&
+            // this form takes đồng only
+            !dollars.has(r.id) &&
             amount <= balance(r, rows) &&
             ((r.kind === "invoice" && r.state === "issued") ||
               (r.kind === "expense" && r.state === "approved"))

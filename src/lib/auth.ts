@@ -4,10 +4,15 @@ import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db, t, first } from "@/db";
 import type { AccessLevel, Role } from "@/db/schema";
+import { isRevoked } from "./devices";
 import { supabaseServer } from "./supabase/server";
 
 export type CurrentUser = {
   id: string;
+  /** Supabase Auth user */
+  authId: string;
+  /** this sign-in; empty when the token doesn't say */
+  sessionId: string;
   username: string;
   fullName: string;
   email: string | null;
@@ -27,8 +32,9 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const { data } = await supabase.auth.getClaims();
   const authId = data?.claims?.sub;
   if (!authId) return null;
+  const sessionId = String(data?.claims?.session_id ?? "");
   // One round trip instead of three: every page waits for this.
-  const [user, depts, rows] = await Promise.all([
+  const [user, depts, rows, ended] = await Promise.all([
     first(db.select().from(t.users).where(eq(t.users.authId, authId))),
     db.select().from(t.departments),
     db
@@ -36,8 +42,9 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
       .from(t.departmentAccess)
       .innerJoin(t.users, eq(t.users.id, t.departmentAccess.userId))
       .where(eq(t.users.authId, authId)),
+    isRevoked(sessionId),
   ]);
-  if (!user || !user.active) return null;
+  if (!user || !user.active || ended) return null;
 
   const access: Record<string, AccessLevel> = {};
   const accessByCode: Record<string, AccessLevel> = {};
@@ -51,6 +58,8 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   }
   return {
     id: user.id,
+    authId,
+    sessionId,
     username: user.username,
     fullName: user.fullName,
     email: user.email,

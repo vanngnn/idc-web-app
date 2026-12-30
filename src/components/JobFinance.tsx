@@ -13,14 +13,14 @@ import { listExpenses } from "@/lib/expenseQueries";
 import { expenseFormData } from "@/lib/expenseOptions";
 import { ADVANCE_STATUS, vnd } from "@/lib/finance";
 import { fmtDate } from "@/lib/format";
-import { hasAgency, serviceName } from "@/lib/workspace";
+import { hasAgency, isDirect, serviceName } from "@/lib/workspace";
 import { ExpenseTable } from "./ExpenseTable";
 import { ExpenseButton } from "./ExpenseForm";
 import { Ledger } from "./Ledger";
 
 /**
  * Tài chính tab of an AGY job or one of its services. Each service page shows its own share only;
- * the AGY page opens on the agency's share and can switch to the voyage's general costs or its total.
+ * a customer's own job is its own share. The AGY page opens on the agency's share and can switch to the voyage's general costs or its total.
  */
 export async function JobFinance({
   j,
@@ -40,11 +40,12 @@ export async function JobFinance({
   const master = j.masterId ? all.find((x) => x.id === j.masterId) : j;
   if (!master)
     return j.service === "CC" ? <p className="card muted">{l("Cần quyền xem hồ sơ AGY gốc để mở phần tài chính.", "You need access to the master AGY job to see its finances.")}</p> : null;
+  const direct = isDirect(j);
   const fin = (await jobFinance(master, all));
   const finance = seesAllFinance(u);
 
   // which part we are looking at
-  const scope = j.masterId ? j.id : sp.svc || (hasAgency(master) ? master.id : "general");
+  const scope = j.masterId || direct ? j.id : sp.svc || (hasAgency(master) ? master.id : "general");
   const lines = scope === "all" ? fin.lines : fin.lines.filter((x) => x.key === scope);
   const totals =
     scope === "all"
@@ -68,7 +69,7 @@ export async function JobFinance({
     : [["expenses", l("Chi phí của tôi cho hồ sơ này", "My expenses for this job")]];
   // A crew change opens on a list of its finance sections instead of a second row of tabs.
   const menu: string[][] | null =
-    j.service === "CC"
+    j.service === "CC" && !direct
       ? [
           ["expenses", finance ? l("Chi phí", "Expenses") : tabs[0][1]],
           ...(finance
@@ -120,7 +121,7 @@ export async function JobFinance({
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        {!j.masterId && finance ? (
+        {!j.masterId && !direct && finance ? (
           <div className="flex flex-wrap gap-1">
             {[...(hasAgency(master) ? [[master.id, serviceName("AGY", lang)] as const] : []), ["general", l("Chi phí chung", "General AGY cost")] as const, ["all", l("Toàn bộ chuyến tàu", "Whole voyage")] as const].map(([k, name]) => (
               <Link key={k} href={href({ svc: k })} scroll={false} className={scope === k ? "chip-active" : "chip"}>{name}</Link>

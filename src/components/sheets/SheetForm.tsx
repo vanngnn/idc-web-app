@@ -121,7 +121,7 @@ export function SheetForm({ lang, data, edit = [] }: { lang: Lang; data: SheetFo
       <section className="card mx-auto max-w-xl space-y-5">
         <div role="status" className="flex flex-col items-center gap-2 text-center">
           <CheckCircle2 size={44} strokeWidth={1.6} className="text-emerald-600 dark:text-emerald-400" aria-hidden />
-          <h1 className="h1">{state.sent && !sent ? l("Đã gửi duyệt", "Sent for approval") : sent ? l("Đã lưu thay đổi", "Changes saved") : l("Đã lưu nháp", "Draft saved")}</h1>
+          <h1 className="h1">{state.sent && !sent ? l("Đã gửi duyệt", "Sent for approval") : sent ? l("Đã lưu thay đổi", "Changes saved") : l("Đã lưu vào báo cáo tuần", "Added to your weekly report")}</h1>
           <p className="text-2xl font-semibold tabular-nums">{vnd(sum)}</p>
         </div>
         <ul className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -137,12 +137,13 @@ export function SheetForm({ lang, data, edit = [] }: { lang: Lang; data: SheetFo
             </li>
           ))}
         </ul>
+        {!state.sent && !sent && <p className="muted text-center">{l("Chưa gửi duyệt. Cuối tuần mở báo cáo tuần, xem lại và gửi một lần.", "Not sent yet. At the end of the week, open the weekly report, review it and send it once.")}</p>}
         <div className="grid gap-2 sm:grid-cols-2">
           <Link className="btn !rounded-full" href="/dashboard">
             {l("Về trang chủ", "Back to home page")}
           </Link>
-          <Link className="btn-primary !rounded-full" href="/my-expenses">
-            {l("Chi phí của tôi", "My expenses")}
+          <Link className="btn-primary !rounded-full" href={state.sent || sent ? "/my-expenses" : "/my-expenses/report"}>
+            {state.sent || sent ? l("Chi phí của tôi", "My expenses") : l("Xem báo cáo tuần", "Weekly report")}
           </Link>
         </div>
       </section>
@@ -196,6 +197,7 @@ export function SheetForm({ lang, data, edit = [] }: { lang: Lang; data: SheetFo
                     </p>
                   )}
                   <Amounts l={l} vi={vi} x={x} rates={rates} onChange={(typed) => change(x.key, { typed })} />
+                  <AccountNote vi={vi} x={x} onChange={(info) => change(x.key, { info })} />
                   <label className="block">
                     <span className={caption}>{l("Diễn giải", "Description")}</span>
                     <input className={field} maxLength={1000} value={x.note} placeholder={l("Nội dung chi phí…", "What it was for…")} onChange={(e) => change(x.key, { note: e.target.value })} />
@@ -246,11 +248,12 @@ export function SheetForm({ lang, data, edit = [] }: { lang: Lang; data: SheetFo
           </button>
         ) : (
           <>
-            <button type="button" className="btn !rounded-full px-5" disabled={pending || !items.length} onClick={() => send("draft")}>
-              {l("Lưu nháp", "Save draft")}
+            {/* expenses are entered day by day and sent once a week */}
+            <button type="button" className="btn !rounded-full px-5" disabled={pending || !items.length} onClick={() => send("submit")}>
+              {l("Gửi duyệt ngay", "Send now")}
             </button>
-            <button type="button" className="btn-primary !rounded-full px-5" disabled={pending || !items.length} onClick={() => send("submit")}>
-              {pending ? l("Đang gửi…", "Sending…") : l("Gửi tất cả", "Send all")}
+            <button type="button" className="btn-primary !rounded-full px-5" disabled={pending || !items.length} onClick={() => send("draft")}>
+              {pending ? l("Đang lưu…", "Saving…") : l("Lưu vào báo cáo tuần", "Save to weekly report")}
             </button>
           </>
         )}
@@ -296,6 +299,19 @@ function Fund({ l, vi, data, value, onChange }: { l: L; vi: boolean; data: Sheet
       <option value="COMPANY">{l("Công ty đã chi", "Company paid")}</option>
       {!known && <option value={value}>{l("Tạm ứng đã quyết toán", "Settled advance")}</option>}
     </Pick>
+  );
+}
+
+const ACCOUNT_KEY = "accountNote";
+/** What the extra costs were for: its own column in the weekly report. */
+function AccountNote({ vi, x, onChange }: { vi: boolean; x: Item; onChange: (info: Record<string, string>) => void }) {
+  const i = TEMPLATE[x.template].info.find((y) => y.account);
+  if (!i) return null;
+  return (
+    <label className="block">
+      <span className={caption}>{vi ? i.name[0] : i.name[1]}</span>
+      <input className={field} maxLength={200} value={x.info[i.key] ?? ""} placeholder={i.hint?.[vi ? 0 : 1]} onChange={(e) => onChange({ ...x.info, [i.key]: e.target.value })} />
+    </label>
   );
 }
 
@@ -380,6 +396,8 @@ function Files({ l, x, wide, onChange }: { l: L; x: Item; wide?: boolean; onChan
   );
 }
 
+/** The note survives a change of Ref or of the type of job. */
+const kept = (info: Record<string, string>, to: Template): Record<string, string> => (info[ACCOUNT_KEY] && TEMPLATE[to].info.some((i) => i.account) ? { [ACCOUNT_KEY]: info[ACCOUNT_KEY] } : {});
 const refText = (r: RefOption) => `${r.code} · ${r.vessel}`;
 
 function RefDialog({ l, vi, data, item, start, onClose, onSave }: { l: L; vi: boolean; data: SheetFormData; item: Item | null; start: { date: string; fund: string }; onClose: () => void; onSave: (x: Item) => void }) {
@@ -409,7 +427,7 @@ function RefDialog({ l, vi, data, item, start, onClose, onSave }: { l: L; vi: bo
     // amounts carry over only to fields the new template has too
     const keys = new Set(fieldsOf(template).filter((a) => !rateFor(template, a.key, rates, savedFor({ ...x, template })) && !rateFor(x.template, a.key, rates, savedFor(x))).map((a) => a.key));
     if (!fits) setTypedRef("");
-    set({ template, jobId: fits ? x.jobId : "", info: fits ? (ref.info[template] ?? {}) : {}, typed: Object.fromEntries(Object.entries(x.typed).filter(([k]) => keys.has(k))) });
+    set({ template, jobId: fits ? x.jobId : "", info: { ...(fits ? ref.info[template] : {}), ...kept(x.info, template) }, typed: Object.fromEntries(Object.entries(x.typed).filter(([k]) => keys.has(k))) });
   };
   const pickRef = (text: string) => {
     setTypedRef(text);
@@ -420,7 +438,7 @@ function RefDialog({ l, vi, data, item, start, onClose, onSave }: { l: L; vi: bo
     // the Ref decides the template
     const template = r.template;
     const typed = template === x.template ? x.typed : {};
-    set({ jobId: r.id, template, info: { ...(r.info[template] ?? {}), ...(x.info.procedure && template === "AGY" ? { procedure: x.info.procedure } : {}) }, typed });
+    set({ jobId: r.id, template, info: { ...(r.info[template] ?? {}), ...kept(x.info, template), ...(x.info.procedure && template === "AGY" ? { procedure: x.info.procedure } : {}) }, typed });
   };
   const total = totalOf(x, rates);
   const list = refs.filter((r) => r.service === x.template);
@@ -472,7 +490,7 @@ function RefDialog({ l, vi, data, item, start, onClose, onSave }: { l: L; vi: bo
                 </label>
               </>
             )}
-            {def.info.map((i) => (
+            {def.info.filter((i) => !i.account).map((i) => (
               <label key={i.key}>
                 <span className={caption}>{(vi ? i.name[0] : i.name[1]) + (i.required ? " *" : "")}</span>
                 <input className={field} maxLength={200} value={x.info[i.key] ?? ""} placeholder={i.hint ? (vi ? i.hint[0] : i.hint[1]) : ""} onChange={(e) => set({ info: { ...x.info, [i.key]: e.target.value } })} />
@@ -482,11 +500,12 @@ function RefDialog({ l, vi, data, item, start, onClose, onSave }: { l: L; vi: bo
         </div>
         <div className={`${rule} space-y-4`}>
           <Amounts l={l} vi={vi} x={x} rates={rates} onChange={(typed) => set({ typed })} />
+          <AccountNote vi={vi} x={x} onChange={(info) => set({ info })} />
         </div>
         <div className={`${rule} space-y-3`}>
           <label className="block">
-            <span className={caption}>{l("Diễn giải / Ghi chú", "Description / notes")}</span>
-            <textarea rows={2} className={area} maxLength={1000} value={x.note} placeholder={l("Nội dung bổ sung…", "Anything to add…")} onChange={(e) => set({ note: e.target.value })} />
+            <span className={caption}>{l("Diễn giải", "Description")}</span>
+            <textarea rows={2} className={area} maxLength={1000} value={x.note} placeholder={l("VD: Đưa 3 TV đi bệnh viện", "E.g. took 3 crew to hospital")} onChange={(e) => set({ note: e.target.value })} />
           </label>
           <Files l={l} x={x} wide onChange={set} />
         </div>

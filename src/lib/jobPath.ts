@@ -1,14 +1,16 @@
-import { serviceBySlug, slugs, type Service } from "./workspace";
+import { hasAgency, serviceBySlug, slugs, type Service } from "./workspace";
 
-type Row = { id: string; code: string; service: string | null; masterId: string | null };
+type Row = { id: string; code: string; service: string | null; masterId: string | null; instructions?: string | null };
 export const isVoyage = (j: Row) => j.service === "AGY" && !j.masterId;
+/** Older voyages with services filed under them, or without the Agency service, open on a page of cards; the others are the agency job itself. */
+export const isHub = (j: Row, all: Row[]) => isVoyage(j) && (all.some((x) => x.masterId === j.id) || !hasAgency({ ...j, instructions: j.instructions ?? null }));
 /** The voyage's orders of one service, oldest Ref first. */
 export const ordersOf = <T extends Row>(all: T[], voyageId: string, service: string) => all.filter((x) => x.masterId === voyageId && x.service === service).sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
 
-/** /jobs/AGY27-009 for a voyage; /jobs/AGY27-009/agency, …/crew-change for its services, with the Ref added for a second order of the same service. */
+/** /jobs/AGY27-010 and /jobs/LP27-001. An older voyage with services: /jobs/AGY27-009/agency, …/crew-change, with the Ref added for a second order of the same service. */
 export function jobPath(j: Row, all: Row[], agency = false): string {
   const base = "/jobs/" + encodeURIComponent(j.code);
-  if (isVoyage(j)) return agency ? `${base}/${slugs.AGY}` : base;
+  if (isVoyage(j)) return agency && isHub(j, all) ? `${base}/${slugs.AGY}` : base;
   const master = all.find((x) => x.id === j.masterId);
   // the voyage can't be seen by this user: the service stands alone
   if (!master || !isVoyage(master) || !((j.service ?? "") in slugs)) return base;

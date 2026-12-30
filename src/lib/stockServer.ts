@@ -3,7 +3,7 @@ import { eq, isNull } from "drizzle-orm";
 import { db, t } from "@/db";
 import { canByCode, type CurrentUser } from "./auth";
 import { deliveriesOf } from "./dunnage";
-import { balances, findMaterial, sameUnit, type Stock, type StockEntry } from "./stock";
+import { PREFIX, balances, findMaterial, sameUnit, type Stock, type StockEntry, type StockType } from "./stock";
 import { detailValues } from "./workspace";
 
 export const canViewStock = (u: CurrentUser) => canByCode(u, "DUNNAGE", "VIEW") || canByCode(u, "ACCOUNTING", "VIEW");
@@ -92,4 +92,13 @@ export async function boatStock() {
   if (!stock) return [];
   const now = balances(stock);
   return stock.materials.filter((m) => m.active).map((m) => ({ name: m.name, aliases: m.aliases, unit: m.unit, boat: now[m.id].DO }));
+}
+
+/** Next slip number of a type for the year of its date. Deleted slips keep theirs. */
+export async function nextStockRef(type: StockType, date: string) {
+  const prefix = PREFIX[type] + date.slice(2, 4) + "-";
+  const n = (await db.select({ ref: t.stockMoves.ref }).from(t.stockMoves))
+    .filter((x) => x.ref.startsWith(prefix))
+    .reduce((max, x) => Math.max(max, Number(x.ref.slice(prefix.length)) || 0), 0);
+  return prefix + String(n + 1).padStart(3, "0");
 }

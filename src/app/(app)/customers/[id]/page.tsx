@@ -12,6 +12,7 @@ import {
   canViewOtherServices,
 } from "@/lib/auth";
 import { getT } from "@/lib/i18n-server";
+import { customerCodes, usedRefCodes } from "@/lib/refCodes";
 import { parseYear } from "@/lib/config";
 import { CustomerDetail } from "../CustomerUI";
 
@@ -30,6 +31,8 @@ export default async function CustomerPage({
   const year = (await parseYear((await searchParams).year));
   const c = (await first(db.select().from(t.customers).where(eq(t.customers.id, id))));
   if (!c) notFound();
+  const known = (await customerCodes()).get(id),
+    refCode = known?.code;
 
   const jobs = (await portfolio(user)).filter((j) => j.customerId === id);
   const trips = (await db
@@ -53,9 +56,9 @@ export default async function CustomerPage({
       </Link>
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h1 className="h1">{c.code ? `${c.code}. ${c.name}` : c.name}</h1>
+          <h1 className="h1">{c.name}</h1>
           <p className="muted">
-            {c.shortName} · {year}
+            {[refCode, c.shortName !== c.name && c.shortName, year].filter(Boolean).join(" · ")}
           </p>
           <div className="mt-1">
             <RecordStamp
@@ -68,6 +71,7 @@ export default async function CustomerPage({
           </div>
         </div>
         <div className="flex items-center gap-1 text-sm">
+          <Link className="btn mr-2" href={`/client-services/${known?.saved ? refCode : id}`}>{label(lang, "client-services")}</Link>
           {seesAllFinance(user) && (
             <Link className="btn mr-2" href={`/receivable/${id}`}>{lang === "vi" ? "Xem công nợ" : "Open account"}</Link>
           )}
@@ -100,7 +104,7 @@ export default async function CustomerPage({
       </section>
       <CustomerDetail
         lang={lang}
-        customer={c}
+        customer={{ ...c, refCode, refLocked: !!refCode && !!known?.saved && (await usedRefCodes()).has(refCode) }}
         trips={trips}
         canEdit={canEditOtherServices(user)}
       />

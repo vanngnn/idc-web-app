@@ -20,15 +20,12 @@ export function ExpenseForm({
   data,
   expense,
   defaultTargets = [],
-  supplier,
   onClose,
 }: {
   lang: Lang;
   data: ExpenseFormData;
   expense?: ExpenseEdit;
   defaultTargets?: string[];
-  /** a bill of this supplier, still to be paid */
-  supplier?: string;
   onClose: () => void;
 }) {
   const vi = lang === "vi";
@@ -40,11 +37,11 @@ export function ExpenseForm({
   const [amount, setAmount] = useState(expense ? String(expense.amount) : "");
   const [currency, setCurrency] = useState(expense?.currency ?? "VND");
   const [rate, setRate] = useState(expense && expense.currency !== "VND" ? String(expense.exchangeRate) : "");
-  const [paidBy, setPaidBy] = useState(expense?.paidBy ?? (supplier ? "SUPPLIER" : "EMPLOYEE"));
+  const [paidBy, setPaidBy] = useState(expense?.paidBy ?? "EMPLOYEE");
   const [employee, setEmployee] = useState(expense?.employeeId ?? data.me.id);
   const [overhead, setOverhead] = useState(expense?.overhead ?? false);
   const [targets, setTargets] = useState<string[]>(expense?.targets ?? defaultTargets);
-  const [merchant, setMerchant] = useState(expense?.merchant ?? supplier ?? "");
+  const [merchant, setMerchant] = useState(expense?.merchant ?? "");
   const [q, setQ] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [removed, setRemoved] = useState<string[]>([]);
@@ -67,6 +64,7 @@ export function ExpenseForm({
     const [m, s] = v.split(":");
     const master = data.masters.find((x) => x.id === m);
     if (!master) return v;
+    if (master.direct) return `${master.code} · ${master.services[0]?.label ?? ""} · ${master.vessel}`;
     if (!s) return `${master.code} · ${l("Chi phí chung của AGY", "General AGY cost")}`;
     const svc = master.services.find((x) => x.id === s);
     return `${master.code} · ${svc ? `${svc.label} ${svc.code !== master.code ? svc.code : ""}` : s}`;
@@ -211,7 +209,7 @@ export function ExpenseForm({
           </div>
 
           {overhead ? (
-            <p className="muted">{l("Chi phí không gắn với hồ sơ AGY nào (VD: văn phòng).", "Not charged to any AGY job (e.g. office costs).")}</p>
+            <p className="muted">{l("Chi phí không gắn với hồ sơ nào (VD: văn phòng).", "Not charged to any job (e.g. office costs).")}</p>
           ) : (
             <>
               <p className="help">
@@ -244,7 +242,7 @@ export function ExpenseForm({
               <div className="rounded-lg border border-slate-200 dark:border-slate-700">
                 <div className="flex items-center gap-2 border-b border-slate-200 px-3 py-2 dark:border-slate-700">
                   <Search size={14} className="text-slate-400" />
-                  <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={l("Tìm AGY, tàu, mã dịch vụ để thêm…", "Search AGY, vessel or service ref to add…")} className="w-full bg-transparent text-sm outline-none" />
+                  <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={l("Tìm Ref, tàu, khách hàng để thêm…", "Search Ref, vessel or client to add…")} className="w-full bg-transparent text-sm outline-none" />
                 </div>
                 <div className="max-h-56 overflow-y-auto">
                   {shown.map((m) => (
@@ -262,16 +260,18 @@ export function ExpenseForm({
                             </label>
                           );
                         })}
-                        <label className="flex items-center gap-1">
-                          <input type="checkbox" checked={targets.includes(m.id)} onChange={() => toggle(m.id)} />
-                          {l("Chi phí chung của AGY", "General AGY cost")}
-                        </label>
+                        {!m.direct && (
+                          <label className="flex items-center gap-1">
+                            <input type="checkbox" checked={targets.includes(m.id)} onChange={() => toggle(m.id)} />
+                            {l("Chi phí chung của AGY", "General AGY cost")}
+                          </label>
+                        )}
                       </div>
                     </div>
                   ))}
                   {!shown.length && (
                     <p className="px-3 py-3 text-sm text-slate-500">
-                      {q ? l("Không tìm thấy hồ sơ", "No matching job") : l("Gõ để tìm hồ sơ AGY", "Type to find an AGY job")}
+                      {q ? l("Không tìm thấy hồ sơ", "No matching job") : l("Gõ để tìm hồ sơ", "Type to find a job")}
                     </p>
                   )}
                 </div>
@@ -370,7 +370,7 @@ export function ExpenseForm({
                 </button>
               )}
               <button className="btn-primary" disabled={pending}>
-                {approved ? l("Lưu thay đổi", "Save changes") : l("Gửi duyệt", "Submit for approval")}
+                {approved ? l("Lưu thay đổi", "Save changes") : paidBy === "SUPPLIER" ? l("Lưu vào công nợ vendor", "Save as owed to the vendor") : l("Gửi duyệt", "Submit for approval")}
               </button>
             </div>
           </div>
@@ -384,7 +384,6 @@ export function ExpenseButton(props: {
   lang: Lang;
   data: ExpenseFormData;
   defaultTargets?: string[];
-  supplier?: string;
   label?: string;
   className?: string;
 }) {
@@ -394,7 +393,7 @@ export function ExpenseButton(props: {
       <button className={props.className ?? "btn-primary"} onClick={() => setOpen(true)}>
         {props.label ?? (props.lang === "vi" ? "+ Thêm chi phí" : "+ Add expense")}
       </button>
-      {open && <ExpenseForm lang={props.lang} data={props.data} defaultTargets={props.defaultTargets} supplier={props.supplier} onClose={() => setOpen(false)} />}
+      {open && <ExpenseForm lang={props.lang} data={props.data} defaultTargets={props.defaultTargets} onClose={() => setOpen(false)} />}
     </>
   );
 }

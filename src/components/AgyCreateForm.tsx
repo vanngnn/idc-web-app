@@ -3,32 +3,23 @@
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Anchor, CheckSquare, FolderOpen, Package, Square, Users, Wrench, type LucideIcon } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 import type { Lang } from "@/lib/i18n";
 import { createAgyJob } from "@/actions/agy";
 import { ActionForm } from "./ActionForm";
 import { ClientPicker } from "./ClientPicker";
 import { Modal } from "./Modal";
+import { PortInput } from "./ServiceBasics";
 import { VesselOwner } from "./fleet/VesselOwner";
 import type { Option } from "./JobForm";
 
-const SERVICES: { code: "AGY" | "CC" | "DN" | "SPP"; vi: string; en: string; Icon: LucideIcon }[] = [
-  { code: "AGY", vi: "Đại lý tàu", en: "Agency", Icon: Anchor },
-  { code: "CC", vi: "Thay thuyền viên", en: "Crew Change", Icon: Users },
-  { code: "DN", vi: "Chèn lót", en: "Dunnage", Icon: Package },
-  { code: "SPP", vi: "Phụ tùng", en: "Spare Parts", Icon: Wrench },
-];
-
-const PORTS = ["HCM", "Cái Mép", "Vũng Tàu", "Hải Phòng", "Đà Nẵng", "Quy Nhơn", "Nghi Sơn", "Cần Thơ"];
-
-/** "Tạo AGY mới": master AGY job + the linked services requested for it. */
+/** "Tạo AGY mới": an agency job. */
 export function AgyCreateForm({
   lang,
   customers,
   users,
   preview,
   initialClient,
-  allowed,
   quote,
   onClose,
 }: {
@@ -39,8 +30,6 @@ export function AgyCreateForm({
   users: Option[];
   preview?: string;
   initialClient?: string;
-  /** services the current user may create (others are shown disabled) */
-  allowed?: string[];
   onClose: () => void;
 }) {
   const vi = lang === "vi";
@@ -49,8 +38,7 @@ export function AgyCreateForm({
   const [state, action, pending] = useActionState(createAgyJob, undefined);
   const [vessel, setVessel] = useState("");
   const [client, setClient] = useState(initialClient && initialClient !== "pending-client" ? initialClient : "");
-  const [picked, setPicked] = useState<string[]>(["AGY"]);
-  const can = (c: string) => !allowed || allowed.includes(c);
+  const [port, setPort] = useState("");
   const formRef = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
@@ -60,9 +48,7 @@ export function AgyCreateForm({
     }
   }, [state, onClose, router]);
 
-  const toggle = (c: string) => setPicked((p) => (p.includes(c) ? p.filter((x) => x !== c) : [...p, c]));
-  const ready = vessel.trim() !== "" && client !== "" && picked.length > 0;
-  const children = SERVICES.filter((s) => s.code !== "AGY" && picked.includes(s.code));
+  const ready = vessel.trim() !== "" && client !== "";
 
   const section = "space-y-3 border-t border-slate-200 pt-4 dark:border-slate-700";
   const req = <span className="text-red-500"> *</span>;
@@ -93,13 +79,8 @@ export function AgyCreateForm({
               <ClientPicker customers={customers} value={client} onChange={setClient} vi={vi} required />
             </div>
             <div>
-              <label className="label" htmlFor="agy-port">{l("Cảng", "Port")}</label>
-              <input id="agy-port" name="port" list="agy-ports" className="input" placeholder={l("Chọn cảng", "Choose a port")} />
-              <datalist id="agy-ports">
-                {PORTS.map((p) => (
-                  <option key={p} value={p} />
-                ))}
-              </datalist>
+              <label className="label" htmlFor="job-port">{l("Cảng", "Port")}</label>
+              <PortInput className="input" value={port} onChange={setPort} />
             </div>
             <div>
               <label className="label" htmlFor="agy-eta">{l("Ngày đến (ETA)", "Arrival (ETA)")}</label>
@@ -109,63 +90,6 @@ export function AgyCreateForm({
               <label className="label" htmlFor="agy-etd">{l("Ngày rời (ETD)", "Departure (ETD)")}</label>
               <input id="agy-etd" name="etd" type="date" className="input" />
             </div>
-          </div>
-        </div>
-
-        <div className={section}>
-          <div>
-            <h3 className="font-semibold">{l("Dịch vụ yêu cầu", "Requested services")}{req}</h3>
-            <p className="muted">{l("Chọn tất cả dịch vụ cần thực hiện cho hồ sơ này.", "Choose every service this job needs.")}</p>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {SERVICES.map(({ code, vi: nv, en, Icon }) => {
-              const on = picked.includes(code);
-              const ok = can(code);
-              return (
-                <label
-                  key={code}
-                  className={`relative flex cursor-pointer flex-col gap-2 rounded-xl border-2 p-4 transition ${
-                    on ? "border-sky-500 bg-sky-50 dark:bg-sky-950/40" : "border-slate-200 hover:border-slate-300 dark:border-slate-700"
-                  } ${ok ? "" : "cursor-not-allowed opacity-50"}`}
-                >
-                  <input
-                    type="checkbox"
-                    name="services"
-                    value={code}
-                    checked={on}
-                    disabled={!ok}
-                    onChange={() => toggle(code)}
-                    className="sr-only"
-                  />
-                  <div className="flex items-center justify-between">
-                    <Icon size={18} className={on ? "text-sky-600" : "text-slate-500"} />
-                    {on ? <CheckSquare size={16} className="text-sky-600" /> : <Square size={16} className="text-slate-400" />}
-                  </div>
-                  <div className="font-semibold">{vi ? nv : en}</div>
-                  <div className="text-xs text-slate-500">
-                    {vi ? en : nv} · {code}
-                  </div>
-                  {!ok && <div className="text-xs text-slate-500">{l("Không có quyền", "No permission")}</div>}
-                </label>
-              );
-            })}
-          </div>
-          <div className="rounded-xl bg-slate-50 px-4 py-3 text-sm dark:bg-slate-800">
-            <div className="text-xs text-slate-500">{l("Hồ sơ sẽ được tạo", "Records to be created")}</div>
-            <div className="mt-1 flex items-center justify-between font-semibold">
-              <span className="flex items-center gap-1">
-                <FolderOpen size={15} /> {preview ?? "AGY…"}
-              </span>
-              <span className="pill bg-slate-200 text-xs dark:bg-slate-700">{l("Hồ sơ chính", "Master record")}</span>
-            </div>
-            {children.map((s) => (
-              <div key={s.code} className="mt-1 flex items-center gap-1 pl-5 text-slate-600 dark:text-slate-300">
-                ↳ {vi ? s.vi : s.en} · {s.code}…
-              </div>
-            ))}
-            <p className="mt-1 text-xs text-slate-500">
-              {l("Mã dịch vụ sẽ được cấp tự động khi tạo hồ sơ.", "Service references are assigned automatically when the job is created.")}
-            </p>
           </div>
         </div>
 
@@ -199,8 +123,8 @@ export function AgyCreateForm({
               {state.duplicate.client && ` · ${state.duplicate.client}`}
               {state.duplicate.eta && ` · ETA ${state.duplicate.eta.split("-").reverse().join("/")}`}.{" "}
               {l(
-                "Nếu đây là cùng chuyến tàu, hãy mở hồ sơ đó và thêm dịch vụ từ đó.",
-                "If this is the same vessel visit, open that job and add the services there.",
+                "Nếu đây là cùng chuyến tàu, hãy mở hồ sơ đó.",
+                "If this is the same vessel visit, open that job.",
               )}
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
@@ -225,13 +149,13 @@ export function AgyCreateForm({
 
         <div className="flex items-center justify-between border-t border-slate-200 pt-4 dark:border-slate-700">
           <span className="muted">
-            {picked.length} {l("dịch vụ đã chọn", picked.length === 1 ? "service selected" : "services selected")}
+            {l("Thay thuyền viên, chèn lót, phụ tùng: tạo ở Dịch vụ khách hàng.", "Crew change, dunnage and spare parts are created in Client services.")}
           </span>
           <div className="flex gap-2">
             <button type="button" className="btn" onClick={onClose}>
               {l("Hủy", "Cancel")}
             </button>
-            <button className="btn-primary" disabled={!ready || pending} title={ready ? undefined : l("Điền tên tàu, khách hàng và chọn ít nhất một dịch vụ", "Enter the vessel and client and pick at least one service")}>
+            <button className="btn-primary" disabled={!ready || pending} title={ready ? undefined : l("Điền tên tàu và khách hàng", "Enter the vessel and client")}>
               {l("Tạo hồ sơ", "Create job")}
             </button>
           </div>
